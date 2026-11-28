@@ -5,6 +5,7 @@ import com.dipandhali.hermesnative.core.net.HermesApi
 import com.dipandhali.hermesnative.core.net.HttpClientFactory
 import com.dipandhali.hermesnative.core.net.PersistentCookieJar
 import com.dipandhali.hermesnative.core.net.SseClient
+import com.dipandhali.hermesnative.data.settings.PinnedPanelsStore
 import com.dipandhali.hermesnative.data.settings.SettingsStore
 import dagger.Module
 import dagger.Provides
@@ -23,6 +24,10 @@ object AppModule {
     @Singleton
     fun provideSettingsStore(@ApplicationContext context: Context): SettingsStore =
         SettingsStore(context)
+
+    @Provides
+    @Singleton
+    fun providePinnedPanelsStore(settings: SettingsStore): PinnedPanelsStore = settings
 
     @Provides
     @Singleton

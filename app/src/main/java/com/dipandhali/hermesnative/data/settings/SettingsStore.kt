@@ -30,7 +30,7 @@ private val Context.dataStore by preferencesDataStore(name = "hermes_settings")
 @Singleton
 class SettingsStore @Inject constructor(
     private val context: Context,
-) {
+) : PinnedPanelsStore {
     private object Keys {
         val serverUrl = stringPreferencesKey("server_url")
         val cookies = stringPreferencesKey("cookies")
@@ -41,6 +41,7 @@ class SettingsStore @Inject constructor(
         val modelProvider = stringPreferencesKey("model_provider")
         val reasoningEffort = stringPreferencesKey("reasoning_effort")
         val voiceInputMode = stringPreferencesKey("voice_input_mode")
+        val pinnedPanels = stringPreferencesKey("pinned_panels")
     }
 
     val serverUrl: Flow<String?> = context.dataStore.data.map { it[Keys.serverUrl] }
@@ -63,6 +64,10 @@ class SettingsStore @Inject constructor(
 
     val model: Flow<Pair<String?, String?>> = context.dataStore.data.map {
         it[Keys.model] to it[Keys.modelProvider]
+    }
+
+    override val pinnedPanels: Flow<List<String>> = context.dataStore.data.map {
+        PinnedPanelsCodec.decode(it[Keys.pinnedPanels])
     }
 
     suspend fun setServerUrl(url: String) = context.dataStore.edit { it[Keys.serverUrl] = url }
@@ -89,6 +94,17 @@ class SettingsStore @Inject constructor(
     suspend fun setVoiceInputMode(mode: VoiceInputMode) =
         context.dataStore.edit { it[Keys.voiceInputMode] = mode.prefValue }
 
+    override suspend fun setPinnedPanels(names: List<String>) {
+        val encoded = PinnedPanelsCodec.encode(names)
+        context.dataStore.edit { prefs ->
+            if (encoded.isEmpty()) {
+                prefs.remove(Keys.pinnedPanels)
+            } else {
+                prefs[Keys.pinnedPanels] = encoded
+            }
+        }
+    }
+
     /**
      * Persists the cookie jar.
      *
@@ -108,6 +124,11 @@ class SettingsStore @Inject constructor(
 
     /** Clears the session cookie whenever the configured server changes. */
     suspend fun clearCookies() = context.dataStore.edit { it.remove(Keys.cookies) }
+
+    /** Clears the home shortcuts on sign-out; a server URL change keeps them. */
+    suspend fun clearPinnedPanels() {
+        context.dataStore.edit { it.remove(Keys.pinnedPanels) }
+    }
 
     fun cookieJar(): PersistentCookieJar = PersistentCookieJar(
         load = ::loadCookies,

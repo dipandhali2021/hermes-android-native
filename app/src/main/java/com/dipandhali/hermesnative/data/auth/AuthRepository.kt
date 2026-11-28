@@ -113,6 +113,7 @@ class AuthRepository @Inject constructor(
         if (url != null) runCatching { api.logout(url) }
         cookieJar.clear()
         settings.clearCookies()
+        settings.clearPinnedPanels()
         serverState.setBaseUrl(null)
         serverState.setActiveSession(null)
     }
