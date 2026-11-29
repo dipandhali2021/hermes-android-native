@@ -1,7 +1,6 @@
 package com.dipandhali.hermesnative.ui.panels.scheduled
 
 import android.content.Context
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +29,6 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -62,7 +60,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,7 +67,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dipandhali.hermesnative.core.model.CronJobDto
-import com.dipandhali.hermesnative.ui.theme.HermesMotion
 
 /**
  * The Tasks panel: scheduled jobs with create, edit, run, pause and history.
@@ -90,7 +86,6 @@ fun ScheduledJobsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var menuFor by remember { mutableStateOf<String?>(null) }
-    var showPaused by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) { viewModel.load() }
@@ -159,47 +154,30 @@ fun ScheduledJobsScreen(
                         )
                     }
                     else -> {
-                        val (active, paused) = partitionPaused(state.jobs)
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
                             // Everything inside a group sits a hairline apart; the
-                            // blank `spacer` items between sections are what keep the
-                            // groups themselves apart.
+                            // blank `spacer` item before the profiles toggle is what
+                            // keeps that separate section apart.
                             verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP),
                         ) {
-                            itemsIndexed(active, key = { _, job -> job.rowKey() }) { index, job ->
+                            // One list, in the order the repository sorted it. Paused
+                            // jobs used to be pulled out into a collapsed section at
+                            // the bottom, which meant a job moved position the moment
+                            // it was paused — you would look where it was and find it
+                            // gone. Keeping it in place means its row stays where the
+                            // eye last saw it, and the switch on the row already says
+                            // whether it is running.
+                            itemsIndexed(state.jobs, key = { _, job -> job.rowKey() }) { index, job ->
                                 JobRow(
                                     job = job,
-                                    corner = segmentCornerFor(index, active.size),
+                                    corner = segmentCornerFor(index, state.jobs.size),
                                     menuFor = menuFor,
                                     onMenuFor = { m -> menuFor = m },
                                     viewModel = viewModel,
                                     context = context,
                                 )
-                            }
-
-                            if (paused.isNotEmpty()) {
-                                item(key = "paused-gap") { GroupSpacer() }
-                                item(key = "paused-header") {
-                                    PausedHeader(
-                                        count = paused.size,
-                                        expanded = showPaused,
-                                        onToggle = { showPaused = !showPaused },
-                                    )
-                                }
-                                if (showPaused) {
-                                    itemsIndexed(paused, key = { _, job -> job.rowKey() }) { index, job ->
-                                        JobRow(
-                                            job = job,
-                                            corner = segmentCornerFor(index, paused.size),
-                                            menuFor = menuFor,
-                                            onMenuFor = { m -> menuFor = m },
-                                            viewModel = viewModel,
-                                            context = context,
-                                        )
-                                    }
-                                }
                             }
 
                             if (state.otherProfileCount > 0 || state.allProfiles) {
@@ -304,47 +282,6 @@ private fun JobRow(
 @Composable
 private fun GroupSpacer() {
     Spacer(Modifier.height(12.dp))
-}
-
-/** The collapsed section header that keeps paused jobs out of the way. */
-@Composable
-private fun PausedHeader(count: Int, expanded: Boolean, onToggle: () -> Unit) {
-    val rotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = HermesMotion.spatialFast(),
-        label = "paused-chevron",
-    )
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.large,
-        onClick = onToggle,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Pause,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = "Paused ($count)",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 12.dp),
-            )
-            Icon(
-                imageVector = Icons.Rounded.ExpandMore,
-                contentDescription = if (expanded) "Collapse" else "Expand",
-                modifier = Modifier.size(20.dp).rotate(rotation),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
 }
 
 /** "Show N from other profiles" / "Show active profile only". */

@@ -138,16 +138,6 @@ fun CronJobDto.canResume(): Boolean =
     isPaused || !enabled || cronStatusOf(this).isResumable()
 
 /**
- * Splits a job list into the running set and the paused set, mirroring the
- * WebUI's partition. Paused jobs are shown in a collapsed section at the bottom
- * so a large archive of paused jobs cannot drown the live ones.
- */
-fun partitionPaused(jobs: List<CronJobDto>): Pair<List<CronJobDto>, List<CronJobDto>> {
-    val (paused, active) = jobs.partition { cronStatusOf(it) == CronStatus.PAUSED }
-    return active to paused
-}
-
-/**
  * The name for a duplicated task, deduplicated against [taken], mirroring the
  * WebUI's `duplicateCurrentCron`: `Name (copy)`, then `Name (copy 2)`, …
  */

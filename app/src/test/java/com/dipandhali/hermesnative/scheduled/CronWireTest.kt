@@ -294,16 +294,4 @@ class CronSortTest {
         )
         assertEquals(listOf("ran", "neither"), sorted.map { it.id })
     }
-
-    @Test
-    fun `partitionPaused splits paused from the rest`() {
-        val jobs = listOf(
-            CronJobDto(id = "a"),
-            CronJobDto(id = "b", state = "paused"),
-            CronJobDto(id = "c", lastStatus = "error"),
-        )
-        val (active, paused) = com.dipandhali.hermesnative.ui.panels.scheduled.partitionPaused(jobs)
-        assertEquals(listOf("a", "c"), active.map { it.id })
-        assertEquals(listOf("b"), paused.map { it.id })
-    }
 }
