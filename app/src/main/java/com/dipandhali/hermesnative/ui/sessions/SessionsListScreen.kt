@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -255,27 +255,32 @@ fun SessionsListScreen(
                         // only the icon. A 48dp square left the picker owning
                         // almost the whole row, which read as the icon being a
                         // stray afterthought rather than a control.
+                        //
+                        // A fixed 48dp height, not a fill: the filter row's height
+                        // is its tallest child, so a button that filled it would
+                        // stretch to whatever the picker beside it grew to.
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             shape = MaterialTheme.shapes.extraLarge,
                             modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
+                                .weight(1.2f)
+                                .height(48.dp)
                                 .clip(MaterialTheme.shapes.extraLarge)
                                 .clickable { searchExpanded = true },
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
                                     contentDescription = "Search sessions",
-                                    modifier = Modifier.size(20.dp),
+                                    // The scheme's primary, so the icon reads as
+                                    // the blue accent it was before the row was
+                                    // reworked rather than as flat body text.
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
                         }
