@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -52,7 +53,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -185,14 +185,13 @@ fun SessionsListScreen(
         Box(Modifier.fillMaxSize().padding(inner)) {
             Column(Modifier.fillMaxSize()) {
                 // Search and the project picker are both filters over the same
-                // list and they combine, so they share a row. The project picker
-                // is the primary filter here and owns the width: a project name
-                // has to stay readable, and it is the control people reach for
-                // on this screen. Search is the secondary path, so it collapses
-                // to a single search affordance until it is needed — a full-width
-                // empty text field was stealing half the row to show nothing but
-                // a placeholder. Tapping the icon expands the field, which then
-                // takes the width back and the picker yields to it.
+                // list and they combine, so they share a row.
+                //
+                // Collapsed, search is a plain button holding only the magnifier:
+                // a full-width empty text field spent half the row showing nothing
+                // but its placeholder. Expanded, it is the ordinary field again —
+                // same height, same placeholder on one line — and the picker gives
+                // up width to it rather than being squeezed into two-line labels.
                 var searchExpanded by rememberSaveable { mutableStateOf(false) }
                 val searchActive = searchExpanded || state.query.isNotBlank()
                 Row(
@@ -206,7 +205,15 @@ fun SessionsListScreen(
                         OutlinedTextField(
                             value = state.query,
                             onValueChange = viewModel::onSearchChange,
-                            placeholder = { Text("Search sessions") },
+                            placeholder = {
+                                // One line, always: a wrapped placeholder doubled
+                                // the field's height for no added information.
+                                Text(
+                                    text = "Search sessions",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
                             singleLine = true,
                             shape = MaterialTheme.shapes.extraLarge,
                             leadingIcon = {
@@ -231,35 +238,54 @@ fun SessionsListScreen(
                                 }
                             },
                             modifier = Modifier
-                                .weight(1f)
+                                // The wider share: while typing, search is the
+                                // control in use, so the picker yields to it.
+                                .weight(1.7f)
                                 .heightIn(min = 56.dp),
                         )
+                        ProjectFilterButton(
+                            label = state.projectFilterLabel(),
+                            dotColor = state.activeProjectColor(),
+                            compact = true,
+                            modifier = Modifier.weight(1f),
+                            onClick = viewModel::openProjectSheet,
+                        )
                     } else {
-                        // The collapsed affordance. An IconButton rather than a
-                        // disabled field so it reads as a button, and the query
-                        // is empty by definition here, so nothing is hidden.
-                        FilledTonalIconButton(
-                            onClick = { searchExpanded = true },
-                            modifier = Modifier.size(48.dp),
+                        // The collapsed affordance, as a wide target containing
+                        // only the icon. A 48dp square left the picker owning
+                        // almost the whole row, which read as the icon being a
+                        // stray afterthought rather than a control.
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            shape = MaterialTheme.shapes.extraLarge,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(MaterialTheme.shapes.extraLarge)
+                                .clickable { searchExpanded = true },
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Search sessions",
-                                modifier = Modifier.size(22.dp),
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Search sessions",
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
+                        ProjectFilterButton(
+                            label = state.projectFilterLabel(),
+                            dotColor = state.activeProjectColor(),
+                            modifier = Modifier.weight(1.3f),
+                            onClick = viewModel::openProjectSheet,
+                        )
                     }
-                    ProjectFilterButton(
-                        label = state.projectFilterLabel(),
-                        // The active project's colour, so the filtered state is
-                        // identifiable at a glance; All/Unassigned carry none.
-                        dotColor = state.activeProjectColor(),
-                        // The picker always takes whatever width is left, so
-                        // when search is collapsed it owns the row outright and
-                        // a long project name has the most room to wrap into.
-                        modifier = Modifier.weight(1f),
-                        onClick = viewModel::openProjectSheet,
-                    )
                 }
 
                 // All / Chats / CLI. Search ignores this and spans both buckets;
@@ -621,12 +647,17 @@ private fun SelectionTopBar(
  * it needs. Long project names wrap onto a second or third line and the font
  * shrinks to fit those lines before the button grows, so a name stays complete
  * rather than being clipped.
+ *
+ * [compact] is the state where search is open and the picker has less width: it
+ * still shows the whole label, just with a tighter single line, so the two
+ * controls share the row without either one wrapping into a tall block.
  */
 @Composable
 private fun ProjectFilterButton(
     label: String,
     dotColor: String?,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     val active = dotColor != null
@@ -672,7 +703,9 @@ private fun ProjectFilterButton(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 minTextSize = 10.sp,
-                maxLines = 3,
+                // Compact still wraps if it must, but two lines is the most it
+                // is allowed before the font starts giving way.
+                maxLines = if (compact) 2 else 3,
                 modifier = Modifier.weight(1f),
             )
             Icon(
