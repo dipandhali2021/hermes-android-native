@@ -628,7 +628,12 @@ private fun StatusPill(label: String, status: CronStatus) {
     }
 }
 
-/** A titled block of free content (prompt, script), headed like a list section. */
+/**
+ * A titled block of free content (prompt, script), headed like a list section.
+ *
+ * The label carries the same 4dp inset as a group's section label, so every
+ * heading on the sheet shares one left edge with the content under it.
+ */
 @Composable
 private fun DetailBlock(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -636,16 +641,33 @@ private fun DetailBlock(title: String, content: @Composable () -> Unit) {
             text = title,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 4.dp),
         )
         content()
     }
 }
 
-/** A prompt or script body, monospaced so it reads as data, not prose. */
+/**
+ * A prompt or script body, monospaced so it reads as data, not prose.
+ *
+ * Filled with `secondaryContainer` rather than a surface role. Every surface step
+ * sits within ~1.05–1.11 of the sheet and its cards, which is not enough to tell
+ * the two apart: the prompt read as more of the same grey, exactly the opposite
+ * of what a block of instructions should do. A container role carries a hue, so
+ * it separates from the hueless surfaces in **both** schemes — and unlike
+ * `primaryContainer`, secondary is the quiet member of the family, which suits a
+ * body that can run to a paragraph. It also stays clear of `tertiaryContainer`,
+ * which the form's schedule chip already uses.
+ *
+ * The text takes the container's `on-` partner: it is the role guaranteed to be
+ * legible on this fill (10.0:1 light, 7.2:1 dark), and it keeps the block
+ * readable under the field's own colour rather than the sheet's.
+ */
 @Composable
 private fun MonoBlock(text: String) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth(),
     ) {

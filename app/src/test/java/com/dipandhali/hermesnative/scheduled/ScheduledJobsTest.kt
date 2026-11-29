@@ -618,3 +618,93 @@ class DetailBadgeToneTest {
         }
     }
 }
+
+/**
+ * The prompt block is a body of instructions, not another fact row, so it is
+ * filled with a container role. The bug it fixes was that it used a *surface*
+ * role, which sits within a rounding error of the sheet and its cards: the prompt
+ * read as more of the same grey. Pinned here because a future tidy-up could easily
+ * "simplify" it back to a surface step without noticing the block disappears.
+ */
+class PromptBlockToneTest {
+
+    private fun luminance(color: Color): Double {
+        fun channel(v: Float): Double {
+            val c = v.toDouble()
+            return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(color.red) +
+            0.7152 * channel(color.green) +
+            0.0722 * channel(color.blue)
+    }
+
+    private fun contrast(a: Color, b: Color): Double {
+        val la = luminance(a)
+        val lb = luminance(b)
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
+    @Test
+    fun `the prompt text is readable on its own container in both schemes`() {
+        listOf(false to "light", true to "dark").forEach { (dark, mode) ->
+            val scheme = hermesFallbackScheme(dark = dark)
+            val ratio = contrast(scheme.onSecondaryContainer, scheme.secondaryContainer)
+            assertTrue(
+                "$mode prompt contrast was ${"%.2f".format(ratio)}:1, needs >= 4.5:1",
+                ratio >= 4.5,
+            )
+        }
+    }
+
+    @Test
+    fun `the prompt container is distinct from the sheet and the fact cards`() {
+        // Two different reasons it separates. In dark mode it does so by
+        // luminance (1.62:1 vs the sheet). In light mode this palette's surfaces
+        // are all flat within ~1.1 of each other, so luminance *cannot* be the
+        // story there — what separates the block is its hue, and that is what is
+        // asserted instead. A surface role has no hue to give.
+        listOf(false to "light", true to "dark").forEach { (dark, mode) ->
+            val scheme = hermesFallbackScheme(dark = dark)
+            val fill = scheme.secondaryContainer
+            val card = cardSurfaceFor(scheme, scheme.surfaceContainerHigh)
+            val minLum = if (dark) 1.15 else 1.05
+            listOf(
+                "sheet" to scheme.surfaceContainerHigh,
+                "card" to card,
+            ).forEach { (label, neighbour) ->
+                val ratio = contrast(fill, neighbour)
+                assertTrue(
+                    "$mode prompt vs $label was ${"%.2f".format(ratio)}:1",
+                    ratio > minLum,
+                )
+            }
+            // The hue shift, measured on the channel that carries it. The light
+            // block is deliberately blue-shifted below a near-white sheet; if the
+            // fill ever drifts back onto a neutral surface this collapses.
+            val channelSpread = maxOf(
+                Math.abs((fill.red - scheme.surfaceContainerHigh.red).toDouble()),
+                Math.abs((fill.green - scheme.surfaceContainerHigh.green).toDouble()),
+                Math.abs((fill.blue - scheme.surfaceContainerHigh.blue).toDouble()),
+            )
+            assertTrue(
+                "$mode prompt has no hue separation from a neutral surface " +
+                    "(max channel delta ${"%.3f".format(channelSpread)})",
+                channelSpread > 0.05,
+            )
+        }
+    }
+
+    @Test
+    fun `the prompt does not reuse the sheet's own surface roles`() {
+        // The specific regression: swapping back to surfaceContainerHighest, which
+        // is the role that made the block invisible in the first place.
+        listOf(false, true).forEach { dark ->
+            val scheme = hermesFallbackScheme(dark = dark)
+            assertTrue(
+                "the prompt block must not be filled with a surface role",
+                scheme.secondaryContainer != scheme.surfaceContainerHighest &&
+                    scheme.secondaryContainer != scheme.surfaceContainerHigh,
+            )
+        }
+    }
+}
