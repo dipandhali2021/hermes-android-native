@@ -416,7 +416,7 @@ fun SessionsListScreen(
                     viewModel.selectProjectFilter(selection)
                 }
             },
-            onCreate = viewModel::createProject,
+            onCreate = { name -> viewModel.createProject(name) },
             onRename = viewModel::renameProject,
             onDelete = viewModel::deleteProject,
             onDismiss = viewModel::closeProjectSheet,
@@ -819,9 +819,13 @@ private fun ActionItem(
     )
 }
 
-/** The label the project filter button shows for the current selection. */
+/**
+ * The label the project filter button shows. "All projects" — not "All
+ * sessions" — because this button groups sessions *by project*; "All sessions"
+ * read like the Chats/CLI type switch sitting right above it.
+ */
 private fun SessionsUiState.projectFilterLabel(): String = when (val f = projectFilter) {
-    ProjectFilter.All -> "All sessions"
+    ProjectFilter.All -> "All projects"
     ProjectFilter.Unassigned -> "Unassigned"
     is ProjectFilter.Project -> projects.firstOrNull { it.projectId == f.projectId }?.name
         ?: "Project"

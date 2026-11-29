@@ -71,7 +71,7 @@ class SessionListReducerTest {
     }
 
     private fun SessionsUiState.projectLabelForTest(): String = when (val f = projectFilter) {
-        com.dipandhali.hermesnative.ui.sessions.ProjectFilter.All -> "All sessions"
+        com.dipandhali.hermesnative.ui.sessions.ProjectFilter.All -> "All projects"
         com.dipandhali.hermesnative.ui.sessions.ProjectFilter.Unassigned -> "Unassigned"
         is com.dipandhali.hermesnative.ui.sessions.ProjectFilter.Project ->
             projects.firstOrNull { it.projectId == f.projectId }?.name ?: "Project"

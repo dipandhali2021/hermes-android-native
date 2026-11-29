@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -25,7 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -36,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,7 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dipandhali.hermesnative.core.model.ProjectDto
@@ -64,7 +71,8 @@ fun ProjectsSheet(
     moveMode: Boolean,
     busy: Boolean,
     onSelect: (String?) -> Unit,
-    onCreate: (String, String?) -> Unit,
+    /** Name only: the colour is assigned by rotation, as the WebUI does. */
+    onCreate: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -91,7 +99,7 @@ fun ProjectsSheet(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 },
-                name = "All sessions",
+                name = "All projects",
                 selected = activeProjectId == null,
                 onClick = { onSelect(null) },
             )
@@ -134,64 +142,33 @@ fun ProjectsSheet(
                     onClick = { onSelect(project.projectId) },
                     trailingMenu = if (moveMode) null else {
                         {
-                            var open by remember { mutableStateOf(false) }
-                            Box {
-                                IconButton(onClick = { open = true }, modifier = Modifier.size(36.dp)) {
-                                    Icon(
-                                        Icons.Rounded.MoreVert,
-                                        contentDescription = "Project actions",
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("Rename") },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.Edit, contentDescription = null, Modifier.size(18.dp))
-                                        },
-                                        onClick = {
-                                            open = false
-                                            renameTarget = project
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Delete") },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.Delete, contentDescription = null, Modifier.size(18.dp))
-                                        },
-                                        onClick = {
-                                            open = false
-                                            deleteTarget = project
-                                        },
-                                    )
-                                }
-                            }
+                            ProjectActionsMenu(
+                                onRename = { renameTarget = project },
+                                onDelete = { deleteTarget = project },
+                            )
                         }
                     },
                 )
             }
+
+            // The create row lives inside the list, at the bottom, exactly where
+            // its trigger was — the WebUI swaps its "+" button for an inline
+            // input rather than opening a dialog, so a new project is typed in
+            // place and saved with Enter.
+            item(key = "new-project") {
+                NewProjectRow(
+                    creating = createOpen,
+                    busy = busy,
+                    onStart = { createOpen = true },
+                    onCancel = { createOpen = false },
+                    onConfirm = { name ->
+                        onCreate(name)
+                        createOpen = false
+                    },
+                )
+            }
         }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-        ListItem(
-            headlineContent = { Text("New project…") },
-            leadingContent = { Icon(Icons.Rounded.Add, contentDescription = null) },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            modifier = Modifier.clickable(enabled = !busy) { createOpen = true },
-        )
         Box(Modifier.padding(bottom = 24.dp))
-    }
-
-    if (createOpen) {
-        ProjectNameDialog(
-            title = "New project",
-            initial = "",
-            onDismiss = { createOpen = false },
-            onConfirm = { name ->
-                onCreate(name, null)
-                createOpen = false
-            },
-        )
     }
 
     renameTarget?.let { project ->
@@ -271,6 +248,118 @@ private fun ProjectDot(color: String?) {
             .clip(CircleShape)
             .background(tint),
     )
+}
+
+/** The per-project overflow: rename and delete. */
+@Composable
+private fun ProjectActionsMenu(
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(36.dp)) {
+            Icon(
+                Icons.Rounded.MoreVert,
+                contentDescription = "Project actions",
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Rename") },
+                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, Modifier.size(18.dp)) },
+                onClick = {
+                    open = false
+                    onRename()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Delete") },
+                leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, Modifier.size(18.dp)) },
+                onClick = {
+                    open = false
+                    onDelete()
+                },
+            )
+        }
+    }
+}
+
+/**
+ * The inline new-project row.
+ *
+ * Collapsed, it is the "New project" affordance. Expanded, the frame becomes a
+ * real text field flanked by a confirm and a dismiss button, and it takes focus
+ * so the keyboard is up — one tap from wanting a project to typing its name,
+ * with no dialog in between. Enter saves, Escape backs out, the way the WebUI's
+ * inline input behaves.
+ */
+@Composable
+private fun NewProjectRow(
+    creating: Boolean,
+    busy: Boolean,
+    onStart: () -> Unit,
+    onCancel: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    if (!creating) {
+        ListItem(
+            headlineContent = { Text("New project") },
+            leadingContent = {
+                Icon(
+                    Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.clickable(enabled = !busy, onClick = onStart),
+        )
+        return
+    }
+
+    var value by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    // Keyed on `creating`: the field appears and disappears with it, and the
+    // focus request must land the moment it exists, not on first composition of
+    // the collapsed row.
+    LaunchedEffect(creating) { if (creating) focus.requestFocus() }
+
+    // Enter and the tick both route here; while a create is in flight the field
+    // is disabled, so the guard on `value` is the only other condition needed.
+    val submit: () -> Unit = { if (value.isNotBlank() && !busy) onConfirm(value.trim()) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { value = it },
+            placeholder = { Text("Project name") },
+            singleLine = true,
+            enabled = !busy,
+            shape = MaterialTheme.shapes.large,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focus),
+        )
+        FilledIconButton(
+            onClick = submit,
+            enabled = value.isNotBlank() && !busy,
+        ) {
+            Icon(Icons.Rounded.Check, contentDescription = "Create project")
+        }
+        IconButton(onClick = onCancel) {
+            Icon(Icons.Rounded.Close, contentDescription = "Cancel")
+        }
+    }
 }
 
 /** `#rgb`, `#rrggbb` and `#aarrggbb` from the server; null when unparseable. */

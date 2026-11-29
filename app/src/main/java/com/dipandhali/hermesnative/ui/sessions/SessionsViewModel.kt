@@ -175,8 +175,13 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
     fun selectProjectFilter(selected: String?) =
         _state.update { it.copy(activeProjectId = selected, projectSheetOpen = false) }
 
-    fun createProject(name: String, color: String?) = projectMutation {
-        projectsRepository.create(name, color)
+    /**
+     * Creates a project. [color] is only a caller override; left null the colour
+     * is rotated through the WebUI palette by how many projects already exist,
+     * so consecutive creates get distinct colours instead of one default.
+     */
+    fun createProject(name: String, color: String? = null) = projectMutation {
+        projectsRepository.create(name, color ?: nextProjectColor(_state.value.projects.size))
             .onSuccess { created ->
                 _state.update {
                     it.copy(projects = it.projects + created, activeProjectId = created.projectId)
