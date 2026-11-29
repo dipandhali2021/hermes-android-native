@@ -37,6 +37,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -249,11 +250,15 @@ fun JobFormSheet(
     }
 
     if (showTimePicker) {
-        val timeState = rememberTimePickerState(
-            initialHour = values.hour,
-            initialMinute = values.minute,
-            is24Hour = true,
-        )
+        // Created fresh for each open so the picker always starts on the
+        // current values rather than a state remembered from a previous open.
+        val timeState = key(values.hour, values.minute) {
+            rememberTimePickerState(
+                initialHour = values.hour,
+                initialMinute = values.minute,
+                is24Hour = true,
+            )
+        }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showTimePicker = false },
             confirmButton = {

@@ -8,7 +8,6 @@ import com.dipandhali.hermesnative.core.model.CronHistoryResponse
 import com.dipandhali.hermesnative.core.model.CronJobEnvelope
 import com.dipandhali.hermesnative.core.model.CronJobIdRequest
 import com.dipandhali.hermesnative.core.model.CronJobRequest
-import com.dipandhali.hermesnative.core.model.CronRecentResponse
 import com.dipandhali.hermesnative.core.model.CronRunDetailResponse
 import com.dipandhali.hermesnative.core.model.CronStatusResponse
 import com.dipandhali.hermesnative.core.model.CronUpdateRequest
@@ -98,6 +97,22 @@ import java.net.URLEncoder
 import javax.net.ssl.SSLException
 
 /**
+ * The one JSON configuration for the wire.
+ *
+ * `ignoreUnknownKeys` and `isLenient` let an older or newer server decode rather
+ * than fail; `explicitNulls = false` means an unset optional is *omitted*, which
+ * is how the client says "leave the server's value" instead of "clear it".
+ * Tests decode and encode through this same instance so a change here cannot
+ * silently stop being covered.
+ */
+internal val HermesJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    explicitNulls = false
+    encodeDefaults = true
+}
+
+/**
  * The only place HTTP happens, and the only place failures become [DataError].
  *
  * Written against OkHttp directly rather than Retrofit: every call is a single
@@ -108,12 +123,7 @@ import javax.net.ssl.SSLException
  */
 class HermesApi(private val client: OkHttpClient) {
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        explicitNulls = false
-        encodeDefaults = true
-    }
+    private val json = HermesJson
 
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
@@ -449,9 +459,6 @@ class HermesApi(private val client: OkHttpClient) {
             "api/crons/status?job_id=${jobId.urlEncoded()}",
             CronStatusResponse.serializer(),
         )
-
-    suspend fun cronRecent(baseUrl: String, since: Double): Result<CronRecentResponse> =
-        get(baseUrl, "api/crons/recent?since=$since", CronRecentResponse.serializer())
 
     suspend fun memory(baseUrl: String): Result<MemoryResponse> =
         get(baseUrl, "api/memory", MemoryResponse.serializer())

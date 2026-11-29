@@ -6,9 +6,9 @@ import com.dipandhali.hermesnative.core.model.CronUpdateRequest
 import com.dipandhali.hermesnative.core.model.CronsResponse
 import com.dipandhali.hermesnative.core.model.ModelGroupDto
 import com.dipandhali.hermesnative.core.model.ModelDto
+import com.dipandhali.hermesnative.core.net.HermesJson
 import com.dipandhali.hermesnative.data.panels.ScheduledJobsRepository
 import com.dipandhali.hermesnative.ui.panels.scheduled.CronJobDraft
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,13 +22,9 @@ import org.junit.Test
  */
 class CronWireTest {
 
-    // The same config HermesApi uses, so the test exercises the real decoder.
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        explicitNulls = false
-        encodeDefaults = true
-    }
+    // The app's real wire config, so this exercises the same decoder the
+    // network path uses.
+    private val json = HermesJson
 
     // A job as the server actually emits it, including fields this client does
     // not model, plus the legacy `expression` spelling on an interval.
@@ -149,11 +145,7 @@ class CronWireTest {
 
 class CronRequestTest {
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = false
-        encodeDefaults = true
-    }
+    private val json = HermesJson
 
     @Test
     fun `create omits the null optionals it does not set`() {
@@ -243,9 +235,11 @@ class CronDraftTest {
     }
 
     @Test
-    fun `a draft from null is the empty form`() {
+    fun `a draft from null is the default new-job form`() {
         val draft = CronJobDraft.from(null)
-        assertEquals("", draft.schedule)
+        // Matches the WebUI: a new task opens on Daily 09:00, not an empty
+        // Custom field the user would have to write cron into.
+        assertEquals("0 9 * * *", draft.schedule)
         assertEquals("local", draft.deliver)
         assertTrue(draft.toastNotifications)
     }

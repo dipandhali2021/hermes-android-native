@@ -144,6 +144,22 @@ fun partitionPaused(jobs: List<CronJobDto>): Pair<List<CronJobDto>, List<CronJob
 }
 
 /**
+ * The name for a duplicated task, deduplicated against [taken], mirroring the
+ * WebUI's `duplicateCurrentCron`: `Name (copy)`, then `Name (copy 2)`, …
+ */
+fun dedupeCopyName(name: String?, taken: Collection<String>): String {
+    val base = name.orEmpty()
+    val existing = taken.toSet()
+    var candidate = "$base (copy)"
+    if (candidate in existing) {
+        var n = 2
+        while ("$base (copy $n)" in existing) n++
+        candidate = "$base (copy $n)"
+    }
+    return candidate
+}
+
+/**
  * The schedule string that should populate the edit form, mirroring the WebUI's
  * `_cronScheduleForEdit`.
  *

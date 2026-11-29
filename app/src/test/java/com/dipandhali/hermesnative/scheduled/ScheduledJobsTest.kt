@@ -126,6 +126,31 @@ class ScheduleForEditTest {
     }
 }
 
+class DuplicateNameTest {
+
+    @Test
+    fun `the first copy is just (copy)`() {
+        assertEquals(
+            "Digest (copy)",
+            com.dipandhali.hermesnative.ui.panels.scheduled.dedupeCopyName("Digest", emptyList()),
+        )
+    }
+
+    @Test
+    fun `a taken (copy) name rolls to the next free number`() {
+        assertEquals(
+            "Digest (copy 2)",
+            com.dipandhali.hermesnative.ui.panels.scheduled
+                .dedupeCopyName("Digest", listOf("Digest", "Digest (copy)")),
+        )
+        assertEquals(
+            "Digest (copy 3)",
+            com.dipandhali.hermesnative.ui.panels.scheduled
+                .dedupeCopyName("Digest", listOf("Digest (copy)", "Digest (copy 2)")),
+        )
+    }
+}
+
 class CronStatusTest {
 
     @Test
@@ -241,6 +266,13 @@ class SchedulePresetTest {
     fun `sunday written as 7 normalizes to 0`() {
         val (_, values) = SchedulePresets.detect("0 9 * * 7")
         assertEquals(0, values?.weekday)
+    }
+
+    @Test
+    fun `the new-job default detects as the Daily preset`() {
+        // The form opens on this, so it must round-trip to a preset and not
+        // dump the user into Custom.
+        assertEquals(SchedulePreset.DAILY, SchedulePresets.detect("0 9 * * *").first)
     }
 }
 

@@ -44,28 +44,38 @@ class ScheduledJobsViewModel @Inject constructor(
     val state: StateFlow<ScheduledJobsUiState> = _state.asStateFlow()
 
     private var watchJob: Job? = null
+    private var loadJob: Job? = null
+    private var historyJob: Job? = null
     private var selectedId: String? = null
 
+    /**
+     * Refetches the list.
+     *
+     * A forced reload cancels the one in flight: `delete`, `saveForm`, duplicate
+     * and the pull-to-refresh gesture all force, and letting two in-flight loads
+     * apply in completion order would let a stale list win.
+     */
     fun load(force: Boolean = false) {
         if (_state.value.isLoading && !force) return
+        loadJob?.cancel()
         val allProfiles = _state.value.allProfiles
         _state.update { it.copy(isLoading = true, error = null, unavailable = null) }
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             repository.jobs(allProfiles).fold(
                 onSuccess = { result ->
                     when (result) {
                         is com.dipandhali.hermesnative.data.panels.PanelResult.Content -> {
                             val page = result.value
-                            // If "show all" turned up nothing foreign, collapse it
-                            // back — the toggle would otherwise persist as a no-op.
-                            val stillAggregating = allProfiles &&
-                                page.jobs.any { it.readOnly }
                             _state.update {
                                 it.copy(
                                     isLoading = false,
                                     jobs = page.jobs,
                                     otherProfileCount = page.otherProfileCount,
-                                    allProfiles = if (allProfiles) stillAggregating else it.allProfiles,
+                                    // The server's echo is authoritative; a
+                                    // client-side guess would collapse the
+                                    // toggle whenever this profile has no
+                                    // foreign rows on the current page.
+                                    allProfiles = page.allProfiles,
                                     unavailable = null,
                                 )
                             }
@@ -96,24 +106,52 @@ class ScheduledJobsViewModel @Inject constructor(
     }
 
     fun selected(job: CronJobDto) {
+        // The run watcher is per-job; leaving it running while another job's
+        // detail is open would paint this job's state onto that one.
+        stopWatching()
         selectedId = job.id
-        _state.update { it.copy(detail = job, history = emptyList(), historyTotal = 0, runDetail = null) }
+        _state.update {
+            it.copy(
+                detail = job,
+                history = emptyList(),
+                historyTotal = 0,
+                runDetail = null,
+                running = false,
+                runningElapsed = 0.0,
+            )
+        }
         job.id?.let { loadHistory(it, reset = true) }
         job.id?.let { checkRunning(it) }
     }
 
     fun closeDetail() {
         stopWatching()
+        historyJob?.cancel()
         selectedId = null
-        _state.update { it.copy(detail = null, history = emptyList(), runDetail = null) }
+        _state.update {
+            it.copy(
+                detail = null,
+                history = emptyList(),
+                historyTotal = 0,
+                isHistoryLoading = false,
+                runDetail = null,
+                isRunLoading = false,
+                running = false,
+                runningElapsed = 0.0,
+            )
+        }
     }
 
     fun loadHistory(jobId: String, reset: Boolean) {
+        if (reset) historyJob?.cancel()
         val offset = if (reset) 0 else _state.value.history.size
         _state.update { it.copy(isHistoryLoading = true) }
-        viewModelScope.launch {
+        historyJob = viewModelScope.launch {
             repository.history(jobId, offset).fold(
                 onSuccess = { page ->
+                    // A late page for a job that is no longer open must not
+                    // replace the open job's history.
+                    if (_state.value.detail?.id != jobId) return@fold
                     _state.update {
                         val merged = if (reset) page.runs else it.history + page.runs
                         it.copy(
@@ -131,6 +169,7 @@ class ScheduledJobsViewModel @Inject constructor(
     fun loadMoreHistory() {
         val job = _state.value.detail ?: return
         val id = job.id ?: return
+        if (_state.value.isHistoryLoading) return
         if (_state.value.history.size >= _state.value.historyTotal) return
         loadHistory(id, reset = false)
     }
@@ -142,9 +181,13 @@ class ScheduledJobsViewModel @Inject constructor(
         viewModelScope.launch {
             repository.runDetail(jobId, filename).fold(
                 onSuccess = { detail ->
+                    // The detail may have been closed, or another job opened,
+                    // while the content was in flight.
+                    if (_state.value.detail?.id != jobId) return@fold
                     _state.update { it.copy(isRunLoading = false, runDetail = detail) }
                 },
                 onFailure = { e ->
+                    if (_state.value.detail?.id != jobId) return@fold
                     _state.update { it.copy(isRunLoading = false) }
                     toast(e)
                 },
@@ -219,47 +262,49 @@ class ScheduledJobsViewModel @Inject constructor(
     }
 
     /**
-     * Duplicates a job. The copy is created and then disabled, matching the
-     * WebUI's intent: a duplicate of a live job must not silently double its
-     * schedule. The create handler ignores `enabled`, so the disable has to be
-     * a second call — sending it on create alone would leave the copy live.
+     * Opens a pre-filled create form for a copy of [job], matching the WebUI's
+     * `duplicateCurrentCron`.
+     *
+     * The WebUI does *not* create the copy server-side: it opens the create form
+     * with the job's values and a deduplicated name (`(copy)`, `(copy 2)`, …),
+     * so the user reviews and saves. Creating immediately would also fail for a
+     * script job, whose empty prompt the server's `require` rejects.
      */
     fun duplicate(job: CronJobDto) {
-        viewModelScope.launch {
-            repository.create(
-                CronJobRequest(
-                    name = listOfNotNull(job.name).firstOrNull()?.let { "$it (copy)" },
-                    schedule = scheduleForEdit(job),
-                    prompt = job.prompt.orEmpty(),
-                    deliver = job.deliver,
-                    profile = job.profile,
-                    skills = job.allSkills.takeIf { it.isNotEmpty() },
-                    model = job.model,
-                    provider = job.provider,
-                    toastNotifications = job.toastNotifications,
-                    badgeNotifications = job.badgeNotifications,
-                ),
-            ).fold(
-                onSuccess = { created ->
-                    val id = created.id
-                    if (id != null) {
-                        repository.update(CronUpdateRequest(jobId = id, enabled = false))
-                    }
-                    toastMessage("Task duplicated (paused).")
-                    load(force = true)
-                },
-                onFailure = ::toast,
-            )
-        }
+        _state.update { it.copy(duplicateOf = job, duplicateName = dedupedCopyName(job.name)) }
+        openForm(job = null)
     }
+
+    /** `Name` → `Name (copy)`, then `Name (copy 2)` … against names already shown. */
+    private fun dedupedCopyName(name: String?): String =
+        dedupeCopyName(name, _state.value.jobs.mapNotNull { it.name })
 
     // ---------- Form ----------
 
-    /** Opens the form empty for a new job, or loaded from [job] for an edit. */
+    /**
+     * Opens the form for a new job or an edit of [job].
+     *
+     * A pending duplicate (see [duplicate]) is consumed here: the new-job form
+     * seeds from the duplicated job with the deduped name, then the marker is
+     * cleared so a later plain "New task" starts empty.
+     */
     fun openForm(job: CronJobDto? = null) {
+        val duplicateOf = if (job == null) _state.value.duplicateOf else null
+        val draft = when {
+            job != null -> CronJobDraft.from(job)
+            duplicateOf != null -> CronJobDraft.from(duplicateOf).copy(
+                name = _state.value.duplicateName,
+                // A copy is a new job, never an edit of the original.
+                isScriptJob = duplicateOf.isScriptJob,
+            )
+            else -> CronJobDraft()
+        }
         _state.update {
             it.copy(
                 formJob = job,
+                formDraft = draft,
+                duplicateOf = null,
+                duplicateName = "",
                 formOpen = true,
                 formSession = it.formSession + 1,
                 formError = null,
@@ -289,7 +334,17 @@ class ScheduledJobsViewModel @Inject constructor(
     }
 
     fun closeForm() {
-        _state.update { it.copy(formJob = null, formOpen = false, formError = null, formSaving = false) }
+        _state.update {
+            it.copy(
+                formJob = null,
+                formDraft = null,
+                duplicateOf = null,
+                duplicateName = "",
+                formOpen = false,
+                formError = null,
+                formSaving = false,
+            )
+        }
     }
 
     fun saveForm(draft: CronJobDraft) {
@@ -472,8 +527,15 @@ data class CronJobDraft(
     }
 
     companion object {
+        /**
+         * The WebUI's default for a brand-new job: Daily at 09:00. Starting on an
+         * empty Custom field would make a plain user write a cron expression from
+         * scratch, which is the one thing the preset-first form exists to avoid.
+         */
+        private val NEW_JOB_DEFAULT = SchedulePreset.DAILY.expression(ScheduleValues())
+
         fun from(job: CronJobDto?): CronJobDraft {
-            if (job == null) return CronJobDraft()
+            if (job == null) return CronJobDraft(schedule = NEW_JOB_DEFAULT)
             return CronJobDraft(
                 name = job.name.orEmpty(),
                 schedule = scheduleForEdit(job),
@@ -518,6 +580,11 @@ data class ScheduledJobsUiState(
     /** Bumped on each open so the form resets rather than resuming stale edits. */
     val formSession: Int = 0,
     val formJob: CronJobDto? = null,
+    /** The values the open form is seeded from. */
+    val formDraft: CronJobDraft? = null,
+    /** Set by [ScheduledJobsViewModel.duplicate]; consumed by the next openForm. */
+    val duplicateOf: CronJobDto? = null,
+    val duplicateName: String = "",
     val formLoading: Boolean = false,
     val formSaving: Boolean = false,
     val formError: String? = null,

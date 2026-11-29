@@ -243,23 +243,6 @@ data class CronJobIdRequest(
     @SerialName("job_id") val jobId: String,
 )
 
-/** A job-completion row from `/api/crons/recent`. */
-@Serializable
-data class CronCompletionDto(
-    @SerialName("job_id") val jobId: String? = null,
-    val name: String? = null,
-    val status: String? = null,
-    @SerialName("completed_at") val completedAt: Double? = null,
-    @SerialName("session_id") val sessionId: String? = null,
-    @SerialName("message_count") val messageCount: Int? = null,
-)
-
-@Serializable
-data class CronRecentResponse(
-    val completions: List<CronCompletionDto> = emptyList(),
-    val since: Double = 0.0,
-)
-
 /**
  * The diagnostics blob the WebUI copies to the clipboard, kept verbatim so a
  * bug report from the app carries the same fields a WebUI report would.

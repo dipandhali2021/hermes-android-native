@@ -223,22 +223,22 @@ fun ScheduledJobsScreen(
     }
 
     if (state.formOpen) {
-        JobFormSheet(
-            editing = state.formJob,
-            // Re-key on each open (the VM bumps formSession) so a second visit
-            // to the same job starts from the server's values, not the last
-            // unsaved keystrokes.
-            initial = remember(state.formSession) { CronJobDraft.from(state.formJob) },
-            loading = state.formLoading,
-            saving = state.formSaving,
-            error = state.formError,
-            deliverOptions = state.deliverOptions,
-            profiles = state.profiles,
-            modelGroups = state.modelGroups,
-            skills = state.skills,
-            onDismiss = viewModel::closeForm,
-            onSave = viewModel::saveForm,
-        )
+        val draft = state.formDraft
+        if (draft != null) {
+            JobFormSheet(
+                editing = state.formJob,
+                initial = remember(state.formSession) { draft },
+                loading = state.formLoading,
+                saving = state.formSaving,
+                error = state.formError,
+                deliverOptions = state.deliverOptions,
+                profiles = state.profiles,
+                modelGroups = state.modelGroups,
+                skills = state.skills,
+                onDismiss = viewModel::closeForm,
+                onSave = viewModel::saveForm,
+            )
+        }
     }
 }
 
@@ -515,7 +515,12 @@ private fun ScrollingState(content: @Composable () -> Unit) {
 }
 
 /** A stable LazyColumn key even for a malformed job with no id. */
-private fun CronJobDto.rowKey(): String = id ?: "job-${hashCode()}"
+/**
+ * A stable LazyColumn key. With `all_profiles` on, the same job id can appear
+ * under two profiles, so the key folds in the owner — matching the WebUI's
+ * `(owner_profile, id)`. An id-less row falls back to identity.
+ */
+private fun CronJobDto.rowKey(): String = id?.let { "$it@${ownerProfile.orEmpty()}" } ?: "job-${hashCode()}"
 
 @Composable
 private fun Loading() {
