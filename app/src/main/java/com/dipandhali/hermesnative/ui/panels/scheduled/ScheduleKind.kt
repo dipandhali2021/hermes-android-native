@@ -3,6 +3,7 @@ package com.dipandhali.hermesnative.ui.panels.scheduled
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import com.dipandhali.hermesnative.core.model.CronJobDto
+import com.dipandhali.hermesnative.ui.theme.HermesCustomShapes.BadgeShape
 
 /**
  * Which kind of schedule a string describes.
@@ -256,16 +257,22 @@ fun skillsEditable(isEditing: Boolean): Boolean = !isEditing
 enum class RowTone { PRIMARY, SECONDARY, TERTIARY, NEUTRAL }
 
 /**
- * The supporting (second) line is the `on-` colour dimmed, which sets it apart
- * from the headline without introducing a second hue.
+ * The badge outline for a tone.
  *
- * 0.9 is not arbitrary: it is the lowest alpha at which the dimmed pair still
- * clears the WCAG AA 4.5:1 body-text threshold in *dark* mode, which is the
- * tighter of the two schemes (the dark containers are low-luminance, so dimming
- * the text toward them costs far more contrast than it does in light). At 0.8
- * dark secondary lands at 4.12:1 and fails. `ScheduledJobsTest` pins this.
+ * Alternating the trim is what makes the colour column scanable: the eye reads
+ * "circle, flower, circle" as a rhythm down the list, so the badge identifies its
+ * row at a glance the way a coloured dot does in a legend. A single shape for all
+ * rows would restate the colour instead of reinforcing it.
+ *
+ * Kept a pure function of the tone, beside the colour, so the two cannot get out
+ * of step — a tone's badge is always the same shape in every section.
  */
-const val ROW_SUPPORTING_ALPHA = 0.9f
+fun RowTone.badgeShape(): BadgeShape = when (this) {
+    RowTone.PRIMARY -> BadgeShape.Circle
+    RowTone.SECONDARY -> BadgeShape.Scallop
+    RowTone.TERTIARY -> BadgeShape.Circle
+    RowTone.NEUTRAL -> BadgeShape.Scallop
+}
 
 /**
  * The container/content pair a tone resolves to.

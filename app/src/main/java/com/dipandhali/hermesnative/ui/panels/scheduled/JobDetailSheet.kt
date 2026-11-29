@@ -66,6 +66,8 @@ import com.dipandhali.hermesnative.core.model.CronJobDto
 import com.dipandhali.hermesnative.core.model.CronRunDetailResponse
 import com.dipandhali.hermesnative.core.model.CronRunDto
 import com.dipandhali.hermesnative.core.model.CronRunUsageDto
+import com.dipandhali.hermesnative.ui.theme.HermesCustomShapes
+import com.dipandhali.hermesnative.ui.theme.HermesCustomShapes.BadgeShape
 
 /**
  * The full job, its controls, and its run history.
@@ -472,14 +474,16 @@ private fun ListSection(title: String, content: @Composable () -> Unit) {
 }
 
 /**
- * One fact, as a tinted M3 [ListItem].
+ * One fact, as an M3 [ListItem] with a tinted icon badge.
  *
- * The container colour comes from [tone], and the icon and both text lines are
- * drawn in that tone's matching `on-` colour, so the row is a single coherent
- * object rather than a tint behind default-coloured text (which is how a
- * coloured list ends up looking accidental). The surface is inset from the sheet
- * edge and the rows are separated by a gap, so the tint reads as a card and not
- * as a full-bleed stripe.
+ * The row itself is a neutral surface — the same colour as the sheet's cards —
+ * and all the colour is spent on the 40dp badge behind the icon. That is the
+ * arrangement in the reference list: a white row keeps the text at maximum
+ * legibility and lets one saturated disc anchor it, where tinting the whole row
+ * (the first attempt) put the headline on a coloured ground for no gain and made
+ * a dozen rows compete. The badge carries the tone's container colour, its icon
+ * the matching `on-` colour, and the outline alternates per tone so the colour
+ * column reads as a rhythm rather than a stripe.
  */
 @Composable
 private fun DetailEntry(
@@ -488,10 +492,14 @@ private fun DetailEntry(
     supporting: String,
     tone: RowTone,
 ) {
-    val (container, content) = tone.pair()
+    val (badgeColor, badgeContent) = tone.pair()
+    val badge = when (tone.badgeShape()) {
+        BadgeShape.Circle -> CircleShape
+        BadgeShape.Scallop -> HermesCustomShapes.ScallopBadge
+    }
     Surface(
-        color = container,
-        contentColor = content,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier
             .fillMaxWidth()
@@ -499,12 +507,19 @@ private fun DetailEntry(
     ) {
         ListItem(
             leadingContent = {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = content,
-                    modifier = Modifier.size(20.dp),
-                )
+                Surface(color = badgeColor, contentColor = badgeContent, shape = badge) {
+                    Box(
+                        modifier = Modifier.size(40.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = badgeContent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             },
             headlineContent = {
                 Text(headline, style = MaterialTheme.typography.titleSmall)
@@ -513,15 +528,15 @@ private fun DetailEntry(
                 Text(
                     text = supporting.ifBlank { "—" },
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             },
             colors = ListItemDefaults.colors(
                 containerColor = Color.Transparent,
-                headlineColor = content,
-                supportingColor = content.copy(alpha = ROW_SUPPORTING_ALPHA),
-                leadingIconColor = content,
+                headlineColor = MaterialTheme.colorScheme.onSurface,
+                supportingColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
         )
     }
@@ -702,11 +717,9 @@ private fun RunHistory(
 @Composable
 private fun RunRow(run: CronRunDto, onClick: () -> Unit) {
     val strip = run.usage?.let { formatUsageStrip(it) }.orEmpty()
-    val container = MaterialTheme.colorScheme.surfaceContainerHigh
-    val content = MaterialTheme.colorScheme.onSurface
     Surface(
-        color = container,
-        contentColor = content,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier
             .fillMaxWidth()
@@ -714,12 +727,25 @@ private fun RunRow(run: CronRunDto, onClick: () -> Unit) {
     ) {
         ListItem(
             leadingContent = {
-                Icon(
-                    imageVector = Icons.Rounded.Note,
-                    contentDescription = null,
-                    tint = content,
-                    modifier = Modifier.size(20.dp),
-                )
+                // History is a run of identical things, so it takes one neutral
+                // badge for every row: cycling the tint here would imply each run
+                // is a different kind, which is the one thing they are not.
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = CircleShape,
+                ) {
+                    Box(
+                        modifier = Modifier.size(40.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Note,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             },
             headlineContent = {
                 Text(
@@ -734,7 +760,7 @@ private fun RunRow(run: CronRunDto, onClick: () -> Unit) {
                     Text(
                         text = strip,
                         style = MaterialTheme.typography.labelSmall,
-                        color = content.copy(alpha = ROW_SUPPORTING_ALPHA),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             } else {
@@ -744,15 +770,13 @@ private fun RunRow(run: CronRunDto, onClick: () -> Unit) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = content,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
                 )
             },
             colors = ListItemDefaults.colors(
                 containerColor = Color.Transparent,
-                headlineColor = content,
-                leadingIconColor = content,
-                trailingIconColor = content,
+                headlineColor = MaterialTheme.colorScheme.onSurface,
             ),
             modifier = Modifier.clickable(onClick = onClick),
         )

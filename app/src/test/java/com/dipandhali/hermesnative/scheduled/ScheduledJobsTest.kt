@@ -3,9 +3,9 @@ package com.dipandhali.hermesnative.scheduled
 import androidx.compose.ui.graphics.Color
 import com.dipandhali.hermesnative.core.model.CronJobDto
 import com.dipandhali.hermesnative.ui.panels.scheduled.CronStatus
-import com.dipandhali.hermesnative.ui.panels.scheduled.ROW_SUPPORTING_ALPHA
 import com.dipandhali.hermesnative.ui.panels.scheduled.RowTone
 import com.dipandhali.hermesnative.ui.panels.scheduled.ScheduleKind
+import com.dipandhali.hermesnative.ui.panels.scheduled.badgeShape
 import com.dipandhali.hermesnative.ui.panels.scheduled.pairIn
 import com.dipandhali.hermesnative.ui.theme.hermesFallbackScheme
 import com.dipandhali.hermesnative.ui.panels.scheduled.SchedulePreset
@@ -21,6 +21,7 @@ import com.dipandhali.hermesnative.ui.panels.scheduled.label
 import com.dipandhali.hermesnative.ui.panels.scheduled.scheduleKindOf
 import com.dipandhali.hermesnative.ui.panels.scheduled.skillsEditable
 import com.dipandhali.hermesnative.ui.panels.scheduled.skillsFieldVisible
+import com.dipandhali.hermesnative.ui.theme.HermesCustomShapes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -332,17 +333,66 @@ class SkillsFieldTest {
 }
 
 /**
- * The detail sheet tints each fact row with a container role and dims the second
- * line to set it apart from the headline. Both choices can quietly break
- * readability, so both are pinned here.
+ * The scalloped badge is a hand-drawn curve, so its failure modes are silent in
+ * the UI: a flower generated at half its intended radius still renders, it just
+ * looks like a shrunken badge, and a ripple whose count drifts from the requested
+ * lobes still looks like a flower, just not the one asked for.
  *
- * The dimmed pair is the one that really needs a test: container pairs clear AA
- * at full opacity by construction, but `on-` colours dimmed *toward* a dark
- * container in dark mode lose contrast fast. At the 0.8 that looked fine in
- * light mode, dark secondary fell to 4.12:1 — under the 4.5:1 body-text floor
- * and invisible to `ColorContrastTest`, which only checks full-opacity pairs.
+ * These are asserted on [HermesCustomShapes.scallopPoints] rather than on the
+ * `Path` the shape builds, because `Path` is an Android-backed stub off-device —
+ * a JVM test that tried to touch it would throw rather than assert.
  */
-class DetailRowToneTest {
+class ScallopShapeTest {
+
+    private fun radii(points: List<Pair<Float, Float>>) =
+        points.map { (x, y) -> kotlin.math.hypot(x.toDouble(), y.toDouble()) }
+
+    @Test
+    fun `the scallop fills its radius`() {
+        // The bug this guards: baseRadius + amplitude must reach 1.0, or the
+        // flower sits inset in its box and reads as a smaller badge.
+        val maxRadius = radii(HermesCustomShapes.scallopPoints()).max()
+        assertEquals("scallop must reach its full radius", 1.0, maxRadius, 0.001)
+    }
+
+    @Test
+    fun `the scallop has the requested number of petals`() {
+        val points = HermesCustomShapes.scallopPoints(lobes = 12, segmentsPerLobe = 14)
+        val r = radii(points)
+        // Count local maxima around the ring, ignoring the duplicated closing
+        // point so the wrap-around seam is not counted twice.
+        val ring = r.dropLast(1)
+        val peaks = ring.indices.count { i ->
+            val prev = ring[(i - 1 + ring.size) % ring.size]
+            val next = ring[(i + 1) % ring.size]
+            ring[i] > prev && ring[i] >= next
+        }
+        assertEquals("expected 12 petals", 12, peaks)
+    }
+
+    @Test
+    fun `the scallop is a smooth ripple, not a spiky star`() {
+        // Adjacent samples must stay close, or the curve is a polygon with visible
+        // corners rather than a scalloped edge.
+        val points = HermesCustomShapes.scallopPoints()
+        val maxStep = points.zipWithNext().maxOf { (a, b) ->
+            kotlin.math.hypot((a.first - b.first).toDouble(), (a.second - b.second).toDouble())
+        }
+        assertTrue("scallop steps too coarsely ($maxStep) and will look faceted", maxStep < 0.1)
+    }
+}
+
+/**
+ * The detail sheet puts each fact's colour on a circular badge and keeps the row
+ * itself neutral. Three things there can quietly break, so all three are pinned:
+ * the badge's icon on its container, the row's text on the row surface, and the
+ * shape rhythm that makes the colour column scanable.
+ *
+ * The badge pair is what a tone actually paints, and it is checked against the
+ * same roles `ColorContrastTest` blesses — so a tone cannot drift onto a role
+ * that has no verified partner.
+ */
+class DetailBadgeToneTest {
 
     private fun luminance(color: Color): Double {
         fun channel(v: Float): Double {
@@ -360,27 +410,17 @@ class DetailRowToneTest {
         return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
     }
 
-    /** Composite a translucent foreground over an opaque background, as Canvas does. */
-    private fun dim(
-        fg: Color,
-        bg: Color,
-        alpha: Float,
-    ) = Color(
-        red = fg.red * alpha + bg.red * (1 - alpha),
-        green = fg.green * alpha + bg.green * (1 - alpha),
-        blue = fg.blue * alpha + bg.blue * (1 - alpha),
-        alpha = 1f,
-    )
+    private val schemes = listOf(false to "light", true to "dark")
 
     @Test
-    fun `every tone is readable at full opacity in both schemes`() {
-        listOf(false to "light", true to "dark").forEach { (dark, mode) ->
+    fun `every badge icon is readable on its container in both schemes`() {
+        schemes.forEach { (dark, mode) ->
             val scheme = hermesFallbackScheme(dark = dark)
             RowTone.entries.forEach { tone ->
                 val (container, content) = tone.pairIn(scheme)
                 val ratio = contrast(content, container)
                 assertTrue(
-                    "$mode $tone headline contrast was ${"%.2f".format(ratio)}:1, needs >= 4.5:1",
+                    "$mode $tone badge contrast was ${"%.2f".format(ratio)}:1, needs >= 4.5:1",
                     ratio >= 4.5,
                 )
             }
@@ -388,25 +428,41 @@ class DetailRowToneTest {
     }
 
     @Test
-    fun `the dimmed supporting line still clears AA in both schemes`() {
-        listOf(false to "light", true to "dark").forEach { (dark, mode) ->
+    fun `the neutral row text is readable on the row surface in both schemes`() {
+        // The row is surfaceContainerLow/onSurface and surfaceContainerLow/
+        // onSurfaceVariant; both are asserted here because both carry text.
+        schemes.forEach { (dark, mode) ->
             val scheme = hermesFallbackScheme(dark = dark)
-            RowTone.entries.forEach { tone ->
-                val (container, content) = tone.pairIn(scheme)
-                val ratio = contrast(dim(content, container, ROW_SUPPORTING_ALPHA), container)
+            listOf(
+                "headline" to (scheme.onSurface to scheme.surfaceContainerLow),
+                "supporting" to (scheme.onSurfaceVariant to scheme.surfaceContainerLow),
+            ).forEach { (label, colors) ->
+                val ratio = contrast(colors.first, colors.second)
                 assertTrue(
-                    "$mode $tone supporting contrast was ${"%.2f".format(ratio)}:1, " +
-                        "needs >= 4.5:1 (alpha $ROW_SUPPORTING_ALPHA)",
+                    "$mode $label contrast was ${"%.2f".format(ratio)}:1, needs >= 4.5:1",
                     ratio >= 4.5,
                 )
             }
+        }
+    }
+
+    @Test
+    fun `badge shapes alternate so the colour column reads as a rhythm`() {
+        // Two adjacent rows in the same section must not share both colour and
+        // shape, or the badge stops distinguishing them.
+        val tones = RowTone.entries
+        tones.zipWithNext().forEach { (a, b) ->
+            assertTrue(
+                "tones $a and $b share a badge shape and would read as one row family",
+                a.badgeShape() != b.badgeShape(),
+            )
         }
     }
 
     @Test
     fun `decorative tones never reuse the error role`() {
-        // Error belongs to failure state; a red fact row would imply a fault that
-        // is not there. Guard against a future tone being added on errorContainer.
+        // Error belongs to failure state; a red badge would imply a fault that is
+        // not there. Guard against a future tone being added on errorContainer.
         listOf(false, true).forEach { dark ->
             val scheme = hermesFallbackScheme(dark = dark)
             RowTone.entries.forEach { tone ->
