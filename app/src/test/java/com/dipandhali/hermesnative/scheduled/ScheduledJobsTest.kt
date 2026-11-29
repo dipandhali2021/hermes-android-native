@@ -333,52 +333,98 @@ class SkillsFieldTest {
 }
 
 /**
- * The scalloped badge is a hand-drawn curve, so its failure modes are silent in
- * the UI: a flower generated at half its intended radius still renders, it just
- * looks like a shrunken badge, and a ripple whose count drifts from the requested
- * lobes still looks like a flower, just not the one asked for.
+ * The petal shapes are hand-drawn curves, so their failure modes are silent in
+ * the UI: a flower generated at the wrong radius still renders, it just looks
+ * small or blown out, and a ripple with too few samples still looks like a flower
+ * with visible facets.
  *
- * These are asserted on [HermesCustomShapes.scallopPoints] rather than on the
+ * These are asserted on [HermesCustomShapes.petalPoints] rather than on the
  * `Path` the shape builds, because `Path` is an Android-backed stub off-device —
- * a JVM test that tried to touch it would throw rather than assert.
+ * a JVM test that tried to touch it would throw rather than assert. That split
+ * exists for exactly this reason; it is what lets a geometry bug be caught in CI.
  */
-class ScallopShapeTest {
+class PetalShapeTest {
 
     private fun radii(points: List<Pair<Float, Float>>) =
         points.map { (x, y) -> kotlin.math.hypot(x.toDouble(), y.toDouble()) }
 
-    @Test
-    fun `the scallop fills its radius`() {
-        // The bug this guards: baseRadius + amplitude must reach 1.0, or the
-        // flower sits inset in its box and reads as a smaller badge.
-        val maxRadius = radii(HermesCustomShapes.scallopPoints()).max()
-        assertEquals("scallop must reach its full radius", 1.0, maxRadius, 0.001)
-    }
-
-    @Test
-    fun `the scallop has the requested number of petals`() {
-        val points = HermesCustomShapes.scallopPoints(lobes = 12, segmentsPerLobe = 14)
-        val r = radii(points)
-        // Count local maxima around the ring, ignoring the duplicated closing
-        // point so the wrap-around seam is not counted twice.
-        val ring = r.dropLast(1)
-        val peaks = ring.indices.count { i ->
+    private fun petalCount(points: List<Pair<Float, Float>>): Int {
+        val ring = radii(points).dropLast(1)
+        return ring.indices.count { i ->
             val prev = ring[(i - 1 + ring.size) % ring.size]
             val next = ring[(i + 1) % ring.size]
             ring[i] > prev && ring[i] >= next
         }
-        assertEquals("expected 12 petals", 12, peaks)
     }
 
     @Test
-    fun `the scallop is a smooth ripple, not a spiky star`() {
+    fun `both petals fill their radius`() {
+        // The bug this guards: a baseRadius + amplitude below 1.0 leaves the shape
+        // inset in its box, so the badge renders smaller than a circle beside it.
+        val flower = radii(HermesCustomShapes.petalPoints(lobes = 8, baseRadius = 0.86f, amplitude = 0.14f))
+        val rosette = radii(HermesCustomShapes.petalPoints(lobes = 16, baseRadius = 0.93f, amplitude = 0.07f))
+        assertEquals("flower must reach its full radius", 1.0, flower.max(), 0.001)
+        assertEquals("rosette must reach its full radius", 1.0, rosette.max(), 0.001)
+    }
+
+    @Test
+    fun `the flower has eight petals and the rosette sixteen`() {
+        val flower = HermesCustomShapes.petalPoints(lobes = 8, baseRadius = 0.86f, amplitude = 0.14f)
+        val rosette = HermesCustomShapes.petalPoints(lobes = 16, baseRadius = 0.93f, amplitude = 0.07f)
+        assertEquals("expected an 8-petal flower", 8, petalCount(flower))
+        assertEquals("expected a 16-petal rosette", 16, petalCount(rosette))
+    }
+
+    @Test
+    fun `petals are rounded, not pointed`() {
+        // The bug this guards: a plain cos() ripple has a cusp at every peak, so
+        // the flower comes out like a star. Rounding the ripple flattens the tips,
+        // which shows up as a larger minimum radius of curvature around the
+        // outline. 0.09 sits between the rounded build (~0.102) and the cusped one
+        // (~0.063), so this fails if the shaping is removed.
+        val points = HermesCustomShapes.petalPoints(lobes = 8, baseRadius = 0.86f, amplitude = 0.14f)
+        val ring = points.dropLast(1)
+        val n = ring.size
+        val minCurvatureRadius = (0 until n).drop(1).minOf { i ->
+            val (ax, ay) = ring[(i - 10 + n) % n]
+            val (bx, by) = ring[i]
+            val (cx, cy) = ring[(i + 10) % n]
+            val area = kotlin.math.abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay))
+            val a = kotlin.math.hypot((bx - ax).toDouble(), (by - ay).toDouble())
+            val b = kotlin.math.hypot((cx - bx).toDouble(), (cy - by).toDouble())
+            val c = kotlin.math.hypot((cx - ax).toDouble(), (cy - ay).toDouble())
+            if (area < 1e-12) Double.MAX_VALUE else (a * b * c) / (2 * area)
+        }
+        assertTrue(
+            "petals are pointed (min radius of curvature $minCurvatureRadius); the " +
+                "ripple shaping that rounds them has been lost",
+            minCurvatureRadius > 0.09,
+        )
+    }
+
+    @Test
+    fun `the petals are sampled finely enough to look smooth`() {
         // Adjacent samples must stay close, or the curve is a polygon with visible
-        // corners rather than a scalloped edge.
-        val points = HermesCustomShapes.scallopPoints()
+        // corners rather than a rounded edge.
+        val points = HermesCustomShapes.petalPoints(lobes = 8, baseRadius = 0.86f, amplitude = 0.14f)
         val maxStep = points.zipWithNext().maxOf { (a, b) ->
             kotlin.math.hypot((a.first - b.first).toDouble(), (a.second - b.second).toDouble())
         }
-        assertTrue("scallop steps too coarsely ($maxStep) and will look faceted", maxStep < 0.1)
+        assertTrue("petals step too coarsely ($maxStep) and will look faceted", maxStep < 0.09)
+    }
+
+    @Test
+    fun `the three badge forms are distinct`() {
+        // Circle, flower and rosette must not collapse onto one another, or the
+        // shape stops distinguishing a row.
+        assertTrue(
+            "flower and rosette resolved to the same shape",
+            HermesCustomShapes.FlowerBadge != HermesCustomShapes.RosetteBadge,
+        )
+        assertTrue(
+            "circle and flower resolved to the same shape",
+            HermesCustomShapes.CircleBadge != HermesCustomShapes.FlowerBadge,
+        )
     }
 }
 
@@ -447,14 +493,28 @@ class DetailBadgeToneTest {
     }
 
     @Test
-    fun `badge shapes alternate so the colour column reads as a rhythm`() {
-        // Two adjacent rows in the same section must not share both colour and
-        // shape, or the badge stops distinguishing them.
-        val tones = RowTone.entries
-        tones.zipWithNext().forEach { (a, b) ->
+    fun `badge shapes vary through the tone cycle`() {
+        // Not every adjacent pair differs — four tones share three forms, so the
+        // fourth deliberately repeats. What must hold is that the cycle uses all
+        // three forms and never repeats the *same* form for long, or the colour
+        // column stops reading as a rhythm.
+        val shapes = RowTone.entries.map { it.badgeShape() }
+        assertEquals("the tone cycle should use all three badge forms", 3, shapes.toSet().size)
+        assertEquals("the first and last tone should match so the cycle closes", shapes.first(), shapes.last())
+    }
+
+    @Test
+    fun `the row card is legible on the sheet behind it in both schemes`() {
+        // The rows are cards on a tinted sheet; if the two surfaces drift together
+        // the cards vanish and the list reads as bare text. 1.0 would mean the
+        // same colour, which is the bug this pins.
+        schemes.forEach { (dark, mode) ->
+            val scheme = hermesFallbackScheme(dark = dark)
+            val ratio = contrast(scheme.surfaceContainerLowest, scheme.surfaceContainerHigh)
             assertTrue(
-                "tones $a and $b share a badge shape and would read as one row family",
-                a.badgeShape() != b.badgeShape(),
+                "$mode row card vs sheet surface was ${"%.2f".format(ratio)}:1, " +
+                    "the cards would be invisible",
+                ratio > 1.05,
             )
         }
     }

@@ -259,19 +259,25 @@ enum class RowTone { PRIMARY, SECONDARY, TERTIARY, NEUTRAL }
 /**
  * The badge outline for a tone.
  *
- * Alternating the trim is what makes the colour column scanable: the eye reads
- * "circle, flower, circle" as a rhythm down the list, so the badge identifies its
- * row at a glance the way a coloured dot does in a legend. A single shape for all
- * rows would restate the colour instead of reinforcing it.
+ * Three forms are in play, matched to the reference's rows: a plain disc, a soft
+ * eight-petal flower, and a finer rosette. Alternating them is what makes the
+ * colour column scanable — the eye reads "disc, flower, rosette" as a rhythm down
+ * the list, so the badge identifies its row at a glance the way a legend's
+ * markers do. One shape for every row would restate the colour instead of
+ * reinforcing it.
+ *
+ * Four tones share three forms, so the fourth is deliberately a repeat rather
+ * than a fourth invented outline: three is what the design calls for, and adding
+ * a shape to keep a one-to-one mapping would trade a real design for a tidy enum.
  *
  * Kept a pure function of the tone, beside the colour, so the two cannot get out
  * of step — a tone's badge is always the same shape in every section.
  */
 fun RowTone.badgeShape(): BadgeShape = when (this) {
     RowTone.PRIMARY -> BadgeShape.Circle
-    RowTone.SECONDARY -> BadgeShape.Scallop
-    RowTone.TERTIARY -> BadgeShape.Circle
-    RowTone.NEUTRAL -> BadgeShape.Scallop
+    RowTone.SECONDARY -> BadgeShape.Flower
+    RowTone.TERTIARY -> BadgeShape.Rosette
+    RowTone.NEUTRAL -> BadgeShape.Circle
 }
 
 /**

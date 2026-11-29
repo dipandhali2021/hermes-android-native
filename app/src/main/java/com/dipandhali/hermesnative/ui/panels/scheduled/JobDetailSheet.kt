@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dipandhali.hermesnative.core.model.CronJobDto
@@ -111,7 +112,16 @@ fun JobDetailSheet(
     val resumable = job.canResume()
     var confirmDelete by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    // The sheet sits on a darker surface than its cards. A bottom sheet defaults
+    // to `surface`, and this palette's `surfaceContainerLow` is only 1.04:1
+    // against it in light mode — near-white on near-white — so the fact rows read
+    // as bare text rather than as cards. Tinting the sheet down one step gives the
+    // rows a ground to sit on.
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -375,14 +385,14 @@ private fun DetailFacts(job: CronJobDto) {
             DetailEntry(
                 icon = Icons.Rounded.Schedule,
                 headline = "Schedule",
-                supporting = job.scheduleText,
+                value = job.scheduleText,
                 tone = RowTone.PRIMARY,
             )
             job.nextRunAt?.takeIf { it.isNotBlank() }?.let {
                 DetailEntry(
                     icon = Icons.Rounded.AvTimer,
                     headline = "Next run",
-                    supporting = it.shortStamp(),
+                    value = it.shortStamp(),
                     tone = RowTone.SECONDARY,
                 )
             }
@@ -390,7 +400,7 @@ private fun DetailFacts(job: CronJobDto) {
                 DetailEntry(
                     icon = Icons.Rounded.Update,
                     headline = "Last run",
-                    supporting = it.shortStamp(),
+                    value = it.shortStamp(),
                     tone = RowTone.TERTIARY,
                 )
             }
@@ -398,7 +408,7 @@ private fun DetailFacts(job: CronJobDto) {
                 DetailEntry(
                     icon = Icons.Rounded.EventRepeat,
                     headline = "Repeat",
-                    supporting = it,
+                    value = it,
                     tone = RowTone.NEUTRAL,
                 )
             }
@@ -406,7 +416,7 @@ private fun DetailFacts(job: CronJobDto) {
                 DetailEntry(
                     icon = Icons.Rounded.Bolt,
                     headline = "Runs at",
-                    supporting = it,
+                    value = it,
                     tone = RowTone.PRIMARY,
                 )
             }
@@ -416,27 +426,27 @@ private fun DetailFacts(job: CronJobDto) {
             DetailEntry(
                 icon = Icons.Rounded.NearMe,
                 headline = "Deliver to",
-                supporting = job.deliver?.takeIf { it.isNotBlank() } ?: "local",
+                value = job.deliver?.takeIf { it.isNotBlank() } ?: "local",
                 tone = RowTone.SECONDARY,
             )
             DetailEntry(
                 icon = Icons.Rounded.Person,
                 headline = "Profile",
-                supporting = job.ownerProfile ?: "Server default",
+                value = job.ownerProfile ?: "Server default",
                 tone = RowTone.TERTIARY,
             )
             if (job.isScriptJob) {
                 DetailEntry(
                     icon = Icons.Rounded.Terminal,
                     headline = "Mode",
-                    supporting = "Script (no agent)",
+                    value = "Script (no agent)",
                     tone = RowTone.NEUTRAL,
                 )
             } else {
                 DetailEntry(
                     icon = Icons.Rounded.Memory,
                     headline = "Model",
-                    supporting = modelLine ?: "Profile default",
+                    value = modelLine ?: "Profile default",
                     tone = RowTone.NEUTRAL,
                 )
             }
@@ -446,13 +456,13 @@ private fun DetailFacts(job: CronJobDto) {
             DetailEntry(
                 icon = Icons.Rounded.NotificationsActive,
                 headline = "Completion toasts",
-                supporting = if (job.toastNotifications) "On" else "Off",
+                value = if (job.toastNotifications) "On" else "Off",
                 tone = RowTone.SECONDARY,
             )
             DetailEntry(
                 icon = Icons.Rounded.Badge,
                 headline = "Tasks badge",
-                supporting = if (job.badgeNotifications) "On" else "Off",
+                value = if (job.badgeNotifications) "On" else "Off",
                 tone = RowTone.TERTIARY,
             )
         }
@@ -474,31 +484,34 @@ private fun ListSection(title: String, content: @Composable () -> Unit) {
 }
 
 /**
- * One fact, as an M3 [ListItem] with a tinted icon badge.
+ * One fact: a white card holding a tinted badge, a label, and its value.
  *
- * The row itself is a neutral surface — the same colour as the sheet's cards —
- * and all the colour is spent on the 40dp badge behind the icon. That is the
- * arrangement in the reference list: a white row keeps the text at maximum
- * legibility and lets one saturated disc anchor it, where tinting the whole row
- * (the first attempt) put the headline on a coloured ground for no gain and made
- * a dozen rows compete. The badge carries the tone's container colour, its icon
- * the matching `on-` colour, and the outline alternates per tone so the colour
- * column reads as a rhythm rather than a stripe.
+ * The value sits on the **same line** as the label, pushed to the trailing edge.
+ * These are all short facts — "Daily at 09:00", "On", "local" — and stacking each
+ * under its label doubled the height of the sheet for no extra information, since
+ * the two never needed to be read separately. It is also how the reference list
+ * is built, and how a settings row normally reads.
+ *
+ * The card is `surfaceContainerLowest`, the brightest surface in the scheme. The
+ * sheet behind it is deliberately one step darker, which is what lets the rows
+ * read as cards; against the default sheet surface the same colour was invisible
+ * (see the sheet's `containerColor` for the contrast figures).
  */
 @Composable
 private fun DetailEntry(
     icon: ImageVector,
     headline: String,
-    supporting: String,
+    value: String,
     tone: RowTone,
 ) {
     val (badgeColor, badgeContent) = tone.pair()
     val badge = when (tone.badgeShape()) {
-        BadgeShape.Circle -> CircleShape
-        BadgeShape.Scallop -> HermesCustomShapes.ScallopBadge
+        BadgeShape.Circle -> HermesCustomShapes.CircleBadge
+        BadgeShape.Flower -> HermesCustomShapes.FlowerBadge
+        BadgeShape.Rosette -> HermesCustomShapes.RosetteBadge
     }
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier
@@ -522,13 +535,14 @@ private fun DetailEntry(
                 }
             },
             headlineContent = {
-                Text(headline, style = MaterialTheme.typography.titleSmall)
+                Text(headline, style = MaterialTheme.typography.bodyLarge)
             },
-            supportingContent = {
+            trailingContent = {
                 Text(
-                    text = supporting.ifBlank { "—" },
+                    text = value.ifBlank { "—" },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -536,7 +550,6 @@ private fun DetailEntry(
             colors = ListItemDefaults.colors(
                 containerColor = Color.Transparent,
                 headlineColor = MaterialTheme.colorScheme.onSurface,
-                supportingColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
         )
     }
@@ -718,7 +731,7 @@ private fun RunHistory(
 private fun RunRow(run: CronRunDto, onClick: () -> Unit) {
     val strip = run.usage?.let { formatUsageStrip(it) }.orEmpty()
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier
@@ -727,13 +740,13 @@ private fun RunRow(run: CronRunDto, onClick: () -> Unit) {
     ) {
         ListItem(
             leadingContent = {
-                // History is a run of identical things, so it takes one neutral
-                // badge for every row: cycling the tint here would imply each run
-                // is a different kind, which is the one thing they are not.
+                // History is a run of identical things, so it takes one plain disc
+                // for every row: cycling the shapes here would imply each run is a
+                // different kind, which is the one thing they are not.
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    shape = CircleShape,
+                    shape = HermesCustomShapes.CircleBadge,
                 ) {
                     Box(
                         modifier = Modifier.size(40.dp),
@@ -750,29 +763,31 @@ private fun RunRow(run: CronRunDto, onClick: () -> Unit) {
             headlineContent = {
                 Text(
                     text = run.filename.orEmpty(),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             },
-            supportingContent = if (strip.isNotBlank()) {
-                {
-                    Text(
-                        text = strip,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            trailingContent = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (strip.isNotBlank()) {
+                        Text(
+                            text = strip,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-            } else {
-                null
-            },
-            trailingContent = {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
             },
             colors = ListItemDefaults.colors(
                 containerColor = Color.Transparent,
