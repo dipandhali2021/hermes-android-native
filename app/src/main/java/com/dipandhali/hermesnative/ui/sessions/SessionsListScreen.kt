@@ -1,9 +1,12 @@
 package com.dipandhali.hermesnative.ui.sessions
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,9 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
@@ -33,22 +34,21 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Unarchive
-import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -106,6 +106,7 @@ fun SessionsListScreen(
     var renameTarget by remember { mutableStateOf<SessionRow?>(null) }
     var deleteTarget by remember { mutableStateOf<SessionRow?>(null) }
     var exportTarget by remember { mutableStateOf<SessionRow?>(null) }
+    var pendingBatch by remember { mutableStateOf<BatchAction?>(null) }
 
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -142,8 +143,8 @@ fun SessionsListScreen(
                     batchProgress = state.batchProgress,
                     onCancel = viewModel::exitSelection,
                     onSelectAll = viewModel::selectAllVisible,
-                    onArchive = viewModel::archiveSelected,
-                    onDelete = viewModel::deleteSelected,
+                    onArchive = { pendingBatch = BatchAction.ARCHIVE },
+                    onDelete = { pendingBatch = BatchAction.DELETE },
                 )
             } else {
                 TopAppBar(
@@ -261,12 +262,15 @@ fun SessionsListScreen(
 
                     when {
                         state.isLoading && state.sessions.isEmpty() -> Box(
-                            Modifier.fillMaxSize(),
+                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                             contentAlignment = Alignment.Center,
                         ) { CircularProgressIndicator() }
 
-                        state.visible.isEmpty() -> Box(
-                            Modifier.fillMaxSize(),
+                        state.sessionsVisible.isEmpty() && !state.showArchived -> Box(
+                            // A scrollable container: PullToRefreshBox is a nested
+                            // scroll connection, so a non-scrolling empty pane
+                            // would swallow the pull gesture entirely.
+                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(
@@ -288,6 +292,15 @@ fun SessionsListScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                                // Everything may have been archived: still offer
+                                // the toggle, or the rows are unreachable.
+                                if (state.query.isBlank() && state.archivedTotal > 0) {
+                                    ArchivedToggle(
+                                        total = state.archivedTotal,
+                                        showing = false,
+                                        onToggle = viewModel::toggleArchived,
+                                    )
+                                }
                             }
                         }
 
@@ -302,7 +315,7 @@ fun SessionsListScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            items(state.visible, key = { it.sessionId }) { row ->
+                            items(state.sessionsVisible, key = { it.sessionId }) { row ->
                                 SessionCard(
                                     row = row,
                                     busy = state.busySessionId == row.sessionId,
@@ -315,7 +328,6 @@ fun SessionsListScreen(
                                             viewModel.open(row)
                                         }
                                     },
-                                    onToggleSelected = { viewModel.toggleSelected(row.sessionId) },
                                     onRename = { renameTarget = row },
                                     onArchive = { viewModel.setArchived(row, true) },
                                     onRestore = { viewModel.setArchived(row, false) },
@@ -356,7 +368,6 @@ fun SessionsListScreen(
                                         selected = false,
                                         archived = true,
                                         onClick = { viewModel.open(row) },
-                                        onToggleSelected = {},
                                         onRename = { renameTarget = row },
                                         onArchive = { viewModel.setArchived(row, true) },
                                         onRestore = { viewModel.setArchived(row, false) },
@@ -454,7 +465,38 @@ fun SessionsListScreen(
             },
         )
     }
+
+    // A batch is irreversible and one tap away; confirm before it runs, exactly
+    // as the single-row Delete does.
+    pendingBatch?.let { action ->
+        val verb = if (action == BatchAction.DELETE) "Delete" else "Archive"
+        AlertDialog(
+            onDismissRequest = { pendingBatch = null },
+            title = { Text("$verb ${state.selected.size} sessions?") },
+            text = {
+                Text(
+                    if (action == BatchAction.DELETE) {
+                        "They will be removed from the server."
+                    } else {
+                        "They will be moved to the archived section."
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (action == BatchAction.DELETE) viewModel.deleteSelected() else viewModel.archiveSelected()
+                    pendingBatch = null
+                }) { Text(verb) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBatch = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
+
+/** Which batch action the contextual bar was asked to run. */
+private enum class BatchAction { ARCHIVE, DELETE }
 
 /** The contextual bar shown while rows are selected for a batch action. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -567,7 +609,6 @@ private fun SessionCard(
     selectionMode: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
-    onToggleSelected: () -> Unit,
     onRename: () -> Unit,
     onArchive: () -> Unit,
     onRestore: () -> Unit,
@@ -602,7 +643,9 @@ private fun SessionCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (selectionMode) {
-                Checkbox(checked = selected, onCheckedChange = { onToggleSelected() })
+                // Non-interactive: the row's own click is what toggles, so the
+                // checkbox must not also fire or the two cancel out.
+                Checkbox(checked = selected, onCheckedChange = null)
             }
             Column(
                 modifier = Modifier.weight(1f).widthIn(min = 0.dp),
@@ -743,8 +786,8 @@ private fun SessionActionsMenu(
         ActionItem("Duplicate", Icons.Rounded.ContentCopy, onDismiss, onDuplicate)
         ActionItem("Regenerate title", Icons.Rounded.Refresh, onDismiss, onRegenerate)
         HorizontalDivider()
-        ActionItem("Copy link", Icons.Rounded.ContentCut, onDismiss, onCopyLink)
-        ActionItem("Share", Icons.Rounded.Sync, onDismiss, onShare)
+        ActionItem("Copy link", Icons.Rounded.Link, onDismiss, onCopyLink)
+        ActionItem("Share", Icons.Rounded.Share, onDismiss, onShare)
         if (row.shareToken != null) {
             ActionItem("Revoke share", Icons.Rounded.Close, onDismiss, onRevokeShare)
         }
@@ -795,6 +838,9 @@ private fun shareFile(context: Context, uri: Uri, title: String) {
         putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_SUBJECT, title)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // The extra alone does not reliably carry the URI grant through
+        // createChooser on every OEM build; the ClipData does.
+        clipData = ClipData.newRawUri(title, uri)
     }
     context.startActivity(Intent.createChooser(intent, "Share transcript"))
 }

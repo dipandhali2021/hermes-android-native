@@ -28,8 +28,10 @@ import com.dipandhali.hermesnative.domain.composer.ComposerToolsState
 import com.dipandhali.hermesnative.domain.composer.rowHiddenByMissingApi
 import com.dipandhali.hermesnative.domain.composer.WORKSPACE_SUGGEST_DEBOUNCE_MS
 import com.dipandhali.hermesnative.domain.composer.homeSendWorkspace
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.dipandhali.hermesnative.domain.modelpicker.displaySelection
 import com.dipandhali.hermesnative.domain.voice.VoiceInputMode
 import com.dipandhali.hermesnative.domain.voice.VoicePhase
@@ -47,6 +49,10 @@ import javax.inject.Inject
 
 /** Archived rows are pulled a page at a time; the live list is not paged. */
 private const val ARCHIVED_PAGE_SIZE = 30
+
+/** The list order: pinned rows float, then most recent activity first. */
+private val pinnedFirst: Comparator<SessionRow> =
+    compareByDescending<SessionRow> { it.pinned }.thenByDescending { it.sortTime }
 
 @HiltViewModel
 class SessionsViewModel @Inject constructor(    private val repository: SessionRepository,
@@ -97,18 +103,20 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
         }
         loadProjects()
         viewModelScope.launch {
-            repository.list()
-                .onSuccess { rows ->
+            repository.listPage()
+                .onSuccess { page ->
                     _state.update {
                         it.copy(
-                            sessions = rows,
+                            sessions = page.rows,
+                            // The count is what lets the toggle appear at all;
+                            // it arrives on every list response, archived or not.
+                            archivedTotal = page.archivedCount,
                             isLoading = false,
                             isRefreshing = false,
-                            // A refresh rebuilds the archived window from the
-                            // top; the collapsed list is reloaded on demand.
-                            archivedRows = if (it.showArchived) it.archivedRows else emptyList(),
                         )
                     }
+                    // Rebuild the already-open archived window from the top; a
+                    // collapsed list is loaded on demand by toggleArchived().
                     if (_state.value.showArchived) reloadArchived()
                 }
                 .onFailure { error ->
@@ -168,40 +176,46 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
         _state.update { it.copy(activeProjectId = selected, projectSheetOpen = false) }
 
     fun createProject(name: String, color: String?) = projectMutation {
-        projectsRepository.create(name, color).onSuccess { created ->
-            _state.update {
-                it.copy(projects = it.projects + created, activeProjectId = created.projectId)
+        projectsRepository.create(name, color)
+            .onSuccess { created ->
+                _state.update {
+                    it.copy(projects = it.projects + created, activeProjectId = created.projectId)
+                }
+                emit(SessionsEffect.Message("Project created"))
+                loadProjects()
             }
-            emit(SessionsEffect.Message("Project created"))
-            loadProjects()
-        }
+            .onFailure { emit(SessionsEffect.Message(it.toMessage())) }
     }
 
     fun renameProject(projectId: String, name: String) = projectMutation {
-        projectsRepository.rename(projectId, name).onSuccess {
-            _state.update { s ->
-                s.copy(
-                    projects = s.projects.map { if (it.projectId == projectId) it.copy(name = name) else it },
-                )
+        projectsRepository.rename(projectId, name)
+            .onSuccess {
+                _state.update { s ->
+                    s.copy(
+                        projects = s.projects.map { if (it.projectId == projectId) it.copy(name = name) else it },
+                    )
+                }
+                emit(SessionsEffect.Message("Project renamed"))
             }
-            emit(SessionsEffect.Message("Project renamed"))
-        }
+            .onFailure { emit(SessionsEffect.Message(it.toMessage())) }
     }
 
     fun deleteProject(projectId: String) = projectMutation {
-        projectsRepository.delete(projectId).onSuccess {
-            _state.update { s ->
-                s.copy(
-                    projects = s.projects.filterNot { it.projectId == projectId },
-                    // Deselect if the deleted project was the active filter.
-                    activeProjectId = if (s.activeProjectId == projectId) null else s.activeProjectId,
-                )
+        projectsRepository.delete(projectId)
+            .onSuccess {
+                _state.update { s ->
+                    s.copy(
+                        projects = s.projects.filterNot { it.projectId == projectId },
+                        // Deselect if the deleted project was the active filter.
+                        activeProjectId = if (s.activeProjectId == projectId) null else s.activeProjectId,
+                    )
+                }
+                emit(SessionsEffect.Message("Project deleted"))
+                // Rows keep their stale projectId until the next refresh; drop
+                // the filter so nothing looks empty in the meantime.
+                refresh()
             }
-            emit(SessionsEffect.Message("Project deleted"))
-            // Rows keep their stale projectId until the next refresh; drop the
-            // filter so nothing looks empty in the meantime.
-            refresh()
-        }
+            .onFailure { emit(SessionsEffect.Message(it.toMessage())) }
     }
 
     /**
@@ -216,75 +230,95 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
                         sessions = s.sessions.map {
                             if (it.sessionId == sessionId) it.copy(projectId = projectId) else it
                         },
+                        archivedRows = s.archivedRows.map {
+                            if (it.sessionId == sessionId) it.copy(projectId = projectId) else it
+                        },
                         projectSheetOpen = false,
                         moveTargetSessionId = null,
                     )
                 }
                 emit(SessionsEffect.Message(if (projectId == null) "Moved out of project" else "Moved"))
             }
+            .onFailure { emit(SessionsEffect.Message(it.toMessage())) }
     }
 
     /** Shared busy flag + error surfacing for a project mutation. */
     private fun projectMutation(block: suspend () -> Unit) {
         _state.update { it.copy(projectBusy = true) }
         viewModelScope.launch {
-            block()
-            _state.update { it.copy(projectBusy = false) }
+            try {
+                block()
+            } catch (t: Throwable) {
+                emit(SessionsEffect.Message(t.message ?: "Action failed"))
+            } finally {
+                _state.update { it.copy(projectBusy = false) }
+            }
         }
     }
 
     // ---------- Row actions ----------
 
     fun setPinned(row: SessionRow, pinned: Boolean) = rowAction(row) {
-        repository.setPinned(row.sessionId, pinned).onSuccess {
-            _state.update { s ->
-                // Reflect the pin locally so the sort floats it immediately; a
-                // refresh reconciles with the server.
-                s.copy(
-                    sessions = s.sessions
-                        .map { if (it.sessionId == row.sessionId) it.copy(pinned = pinned) else it }
-                        .sortedWith(
-                            compareByDescending<SessionRow> { it.pinned }
-                                .thenByDescending { it.sortTime },
-                        ),
-                )
+        repository.setPinned(row.sessionId, pinned)
+            .onSuccess {
+                _state.update { s ->
+                    // Reflect the pin locally so the sort floats it immediately;
+                    // a refresh reconciles with the server. Archived rows are
+                    // updated in their own list so the action is not a no-op.
+                    s.copy(
+                        sessions = s.sessions
+                            .map { if (it.sessionId == row.sessionId) it.copy(pinned = pinned) else it }
+                            .sortedWith(pinnedFirst),
+                        archivedRows = s.archivedRows
+                            .map { if (it.sessionId == row.sessionId) it.copy(pinned = pinned) else it },
+                    )
+                }
+                emit(SessionsEffect.Message(if (pinned) "Pinned" else "Unpinned"))
             }
-            emit(SessionsEffect.Message(if (pinned) "Pinned" else "Unpinned"))
-        }
+            .onFailure { emit(SessionsEffect.Message(it.toMessage())) }
     }
 
     fun duplicate(row: SessionRow) = rowAction(row) {
-        repository.duplicate(row.sessionId).onSuccess {
-            emit(SessionsEffect.Message("Duplicated"))
-            refresh()
-        }
+        repository.duplicate(row.sessionId)
+            .onSuccess {
+                emit(SessionsEffect.Message("Duplicated"))
+                refresh()
+            }
+            .onFailure { emit(SessionsEffect.Message(it.toMessage())) }
     }
 
     fun regenerateTitle(row: SessionRow) = rowAction(row) {
-        repository.regenerateTitle(row.sessionId).onSuccess {
-            emit(SessionsEffect.Message("Regenerating title…"))
-            // The new title arrives with the next list fetch.
-            refresh()
-        }
+        repository.regenerateTitle(row.sessionId)
+            .onSuccess {
+                emit(SessionsEffect.Message("Regenerating title…"))
+                // The new title arrives with the next list fetch.
+                refresh()
+            }
+            .onFailure { emit(SessionsEffect.Message(it.toMessage())) }
     }
 
     fun share(row: SessionRow) = rowAction(row) {
-        shareRepository.create(row.sessionId).onSuccess { share ->
-            emit(SessionsEffect.ShareText(share.url))
-        }
+        shareRepository.create(row.sessionId)
+            .onSuccess { share -> emit(SessionsEffect.ShareText(share.url)) }
+            .onFailure { emit(SessionsEffect.Message(it.toMessage())) }
     }
 
     fun revokeShare(row: SessionRow) = rowAction(row) {
-        shareRepository.revoke(row.sessionId).onSuccess {
-            _state.update { s ->
-                s.copy(
-                    sessions = s.sessions.map {
-                        if (it.sessionId == row.sessionId) it.copy(shareToken = null) else it
-                    },
-                )
+        shareRepository.revoke(row.sessionId)
+            .onSuccess {
+                _state.update { s ->
+                    s.copy(
+                        sessions = s.sessions.map {
+                            if (it.sessionId == row.sessionId) it.copy(shareToken = null) else it
+                        },
+                        archivedRows = s.archivedRows.map {
+                            if (it.sessionId == row.sessionId) it.copy(shareToken = null) else it
+                        },
+                    )
+                }
+                emit(SessionsEffect.Message("Share link revoked"))
             }
-            emit(SessionsEffect.Message("Share link revoked"))
-        }
+            .onFailure { emit(SessionsEffect.Message(it.toMessage())) }
     }
 
     /**
@@ -292,24 +326,35 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
      * conversation link" is exactly this).
      */
     fun copyLink(row: SessionRow) = rowAction(row) {
-        shareRepository.create(row.sessionId).onSuccess { share ->
-            emit(SessionsEffect.CopyText(share.url))
-        }
+        shareRepository.create(row.sessionId)
+            .onSuccess { share -> emit(SessionsEffect.CopyText(share.url)) }
+            .onFailure { emit(SessionsEffect.Message(it.toMessage())) }
     }
 
     fun exportHtml(row: SessionRow) = rowAction(row) {
-        repository.exportHtml(row.sessionId).onSuccess { bytes ->
-            val uri = exportStore.writeHtml(row.label, bytes)
-            emit(SessionsEffect.ShareFile(uri.toString(), row.label))
-        }
+        repository.exportHtml(row.sessionId)
+            .onSuccess { bytes ->
+                // File I/O runs in the launched coroutine; an IOException is
+                // caught by rowAction and surfaced, not swallowed.
+                val uri = withContext(Dispatchers.IO) { exportStore.writeHtml(row.label, bytes) }
+                emit(SessionsEffect.ShareFile(uri.toString(), row.label))
+            }
+            .onFailure { emit(SessionsEffect.Message(it.toMessage())) }
     }
 
     /** Shared busy flag + error surfacing for a per-row network action. */
     private fun rowAction(row: SessionRow, block: suspend () -> Unit) {
         _state.update { it.copy(busySessionId = row.sessionId) }
         viewModelScope.launch {
-            block()
-            _state.update { it.copy(busySessionId = null) }
+            try {
+                block()
+            } catch (t: Throwable) {
+                // A throw here is I/O (a failed file write) or cancellation; the
+                // flag must clear regardless or the row is stuck spinning.
+                emit(SessionsEffect.Message(t.message ?: "Action failed"))
+            } finally {
+                _state.update { it.copy(busySessionId = null) }
+            }
         }
     }
 
@@ -335,30 +380,48 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
                         )
                     }
                 }
-                .onFailure { _state.update { s -> s.copy(archivedLoading = false) } }
+                .onFailure { error ->
+                    _state.update { it.copy(archivedLoading = false) }
+                    emit(SessionsEffect.Message(error.toMessage()))
+                }
         }
     }
 
-    /** Appends the next archived page, deduping by id. */
+    /**
+     * Appends the next archived page, deduping by id. The offset advances by the
+     * page size, not by the merged size: dedupe can drop repeats, and deriving
+     * the offset from the post-dedupe count would then re-request a window we
+     * have already seen and stall.
+     */
     fun loadMoreArchived() {
         val current = _state.value
         if (current.archivedLoading || current.archivedRows.size >= current.archivedTotal) return
+        val pageIndex = current.archivedRows.size / ARCHIVED_PAGE_SIZE
         _state.update { it.copy(archivedLoading = true) }
         viewModelScope.launch {
             repository.listPage(
                 includeArchived = true,
                 archivedLimit = ARCHIVED_PAGE_SIZE,
-                archivedOffset = current.archivedRows.size,
+                archivedOffset = pageIndex * ARCHIVED_PAGE_SIZE,
             ).onSuccess { page ->
                 _state.update { s ->
                     val seen = s.archivedRows.mapTo(mutableSetOf()) { it.sessionId }
                     s.copy(
+                        // A page that adds nothing means we are done; clamping
+                        // the total stops the guard from re-opening forever.
                         archivedRows = s.archivedRows + page.archived.filter { it.sessionId !in seen },
-                        archivedTotal = page.archivedCount,
+                        archivedTotal = if (page.archived.all { it.sessionId in seen }) {
+                            minOf(s.archivedTotal, s.archivedRows.size)
+                        } else {
+                            page.archivedCount
+                        },
                         archivedLoading = false,
                     )
                 }
-            }.onFailure { _state.update { s -> s.copy(archivedLoading = false) } }
+            }.onFailure { error ->
+                _state.update { s -> s.copy(archivedLoading = false) }
+                emit(SessionsEffect.Message(error.toMessage()))
+            }
         }
     }
 
@@ -1150,14 +1213,22 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
         // Optimistic with rollback: a rename is trivially reversible, and waiting
         // for a round trip makes the drawer feel broken on a slow LAN.
         val previous = _state.value.sessions
+        val previousArchived = _state.value.archivedRows
         _state.update { state ->
-            state.copy(sessions = state.sessions.map {
-                if (it.sessionId == row.sessionId) it.copy(title = title, displayTitle = title) else it
-            })
+            state.copy(
+                sessions = state.sessions.map {
+                    if (it.sessionId == row.sessionId) it.copy(title = title, displayTitle = title) else it
+                },
+                // Archived rows are renamed too, or the action looks like a no-op
+                // on a row that is on screen.
+                archivedRows = state.archivedRows.map {
+                    if (it.sessionId == row.sessionId) it.copy(title = title, displayTitle = title) else it
+                },
+            )
         }
         viewModelScope.launch {
             repository.rename(row.sessionId, title).onFailure {
-                _state.update { it.copy(sessions = previous) }
+                _state.update { it.copy(sessions = previous, archivedRows = previousArchived) }
                 _effects.trySend(SessionsEffect.Message(it.toMessage()))
             }
         }
@@ -1165,16 +1236,26 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
 
     fun setArchived(row: SessionRow, archived: Boolean) {
         val previous = _state.value.sessions
+        val previousArchived = _state.value.archivedRows
         _state.update { state ->
-            state.copy(
-                sessions = state.sessions.map {
-                    if (it.sessionId == row.sessionId) it.copy(archived = archived) else it
-                },
-            )
+            if (archived) {
+                // Archiving removes the row from the live list; it reappears in
+                // the archived section on the next reload, so drop it here and
+                // let that section own it.
+                state.copy(sessions = state.sessions.filterNot { it.sessionId == row.sessionId })
+            } else {
+                // Restoring pulls the row out of the archived section at once,
+                // so the section is not left showing a row that is live again.
+                state.copy(archivedRows = state.archivedRows.filterNot { it.sessionId == row.sessionId })
+            }
         }
         viewModelScope.launch {
-            repository.setArchived(row.sessionId, archived).onFailure {
-                _state.update { it.copy(sessions = previous) }
+            repository.setArchived(row.sessionId, archived).onSuccess {
+                // Reconcile both lists with the server rather than guessing
+                // where the row landed.
+                refresh()
+            }.onFailure {
+                _state.update { it.copy(sessions = previous, archivedRows = previousArchived) }
                 _effects.trySend(SessionsEffect.Message(it.toMessage()))
             }
         }
@@ -1182,12 +1263,19 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
 
     fun delete(row: SessionRow) {
         val previous = _state.value.sessions
+        val previousArchived = _state.value.archivedRows
         _state.update { state ->
-            state.copy(sessions = state.sessions.filterNot { it.sessionId == row.sessionId })
+            state.copy(
+                sessions = state.sessions.filterNot { it.sessionId == row.sessionId },
+                archivedRows = state.archivedRows.filterNot { it.sessionId == row.sessionId },
+            )
         }
         viewModelScope.launch {
-            repository.delete(row.sessionId).onFailure {
-                _state.update { it.copy(sessions = previous) }
+            repository.delete(row.sessionId).onSuccess {
+                // The archived count moved; reflect it without a manual refresh.
+                if (_state.value.showArchived) refresh()
+            }.onFailure {
+                _state.update { it.copy(sessions = previous, archivedRows = previousArchived) }
                 _effects.trySend(SessionsEffect.Message(it.toMessage()))
             }
         }
@@ -1336,11 +1424,18 @@ data class SessionsUiState(
     val voiceMode: VoiceInputMode = VoiceInputMode.TRANSCRIBE,
     val voicePhase: VoicePhase = VoicePhase.Idle,
 ) {
-    // Derived, not stored, so the list and the filters cannot disagree.
+    /**
+     * Bucket + query, shared by the All Sessions list and Home's recents.
+     * Deliberately does NOT apply the project filter: that is a Sessions-screen
+     * choice, and Home must not inherit it (a user who filtered to one project
+     * would otherwise find Home's recents silently narrowed too).
+     */
     val visible: List<SessionRow>
-        get() = sessions
-            .filterByQuery(query, sessionFilter)
-            .filter { projectFilter.matches(it) }
+        get() = sessions.filterByQuery(query, sessionFilter)
+
+    /** The All Sessions rows: [visible] narrowed to the active project filter. */
+    val sessionsVisible: List<SessionRow>
+        get() = visible.filter { projectFilter.matches(it) }
 
     /** The active project grouping, derived from the stored selection. */
     val projectFilter: ProjectFilter get() = projectFilterFor(activeProjectId)
@@ -1348,8 +1443,8 @@ data class SessionsUiState(
     /** How many rows have no project, for deciding whether to offer Unassigned. */
     val unassignedCount: Int get() = sessions.count { it.projectId.isNullOrBlank() }
 
-    /** The pinned ids a select-all over the visible list would take. */
-    val selectableIds: List<String> get() = visible.map { it.sessionId }
+    /** The ids a select-all over the on-screen list would take. */
+    val selectableIds: List<String> get() = sessionsVisible.map { it.sessionId }
 
     /** True when a non-blank query has matches in a bucket other than the shown one. */
     val searchSpansBoth: Boolean

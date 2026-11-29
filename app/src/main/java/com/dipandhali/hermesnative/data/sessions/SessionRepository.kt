@@ -35,7 +35,9 @@ class SessionRepository @Inject constructor(
 
     /**
      * The paged variant: the archived bucket is server-paged, the live rows are
-     * returned whole. Callers that only need the live list use [list].
+     * returned whole. The count rides along so the caller can offer the archived
+     * toggle without a second request (the server computes `archived_count`
+     * unconditionally).
      */
     suspend fun listPage(
         includeArchived: Boolean = false,

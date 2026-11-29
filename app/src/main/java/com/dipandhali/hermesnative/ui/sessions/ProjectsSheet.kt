@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -45,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dipandhali.hermesnative.core.model.ProjectDto
@@ -279,13 +277,17 @@ private fun ProjectDot(color: String?) {
 internal fun parseHexColor(value: String?): Color? {
     val hex = value?.trim()?.removePrefix("#") ?: return null
     if (hex.length != 3 && hex.length != 6 && hex.length != 8) return null
-    val expanded = if (hex.length == 3) hex.map { "$it$it" }.joinToString("") else hex
-    val argb = when (expanded.length) {
-        6 -> 0xFF000000L or expanded.toLong(16)
-        8 -> expanded.toLong(16)
-        else -> return null
-    }
-    return runCatching { Color(argb.toInt()) }.getOrNull()
+    // The whole parse is guarded: toLong(16) throws on a non-hex digit, and a
+    // malformed colour from the server must not take the sheet down.
+    return runCatching {
+        val expanded = if (hex.length == 3) hex.map { "$it$it" }.joinToString("") else hex
+        val argb = when (expanded.length) {
+            6 -> 0xFF000000L or expanded.toLong(16)
+            8 -> expanded.toLong(16)
+            else -> return null
+        }
+        Color(argb.toInt())
+    }.getOrNull()
 }
 
 @Composable

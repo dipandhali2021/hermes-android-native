@@ -43,6 +43,18 @@ class SessionListReducerTest {
     }
 
     @Test
+    fun `visible ignores the project filter so Home is not narrowed`() {
+        val state = SessionsUiState(
+            sessions = listOf(row("a", projectId = "p1"), row("b")),
+            activeProjectId = "p1",
+        )
+        // `visible` is the shared bucket+query view (Home reads it); the project
+        // filter lives only in `sessionsVisible`.
+        assertEquals(listOf("a", "b"), state.visible.map { it.sessionId })
+        assertEquals(listOf("a"), state.sessionsVisible.map { it.sessionId })
+    }
+
+    @Test
     fun `projectFilterLabel reads the project name`() {
         val state = SessionsUiState(
             activeProjectId = "p1",
