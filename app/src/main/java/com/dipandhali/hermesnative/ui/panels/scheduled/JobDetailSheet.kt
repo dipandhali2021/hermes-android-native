@@ -4,36 +4,40 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Article
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,12 +49,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dipandhali.hermesnative.core.model.CronJobDto
 import com.dipandhali.hermesnative.core.model.CronRunDetailResponse
 import com.dipandhali.hermesnative.core.model.CronRunDto
+import com.dipandhali.hermesnative.core.model.CronRunUsageDto
 
 /**
  * The full job, its controls, and its run history.
@@ -58,8 +64,17 @@ import com.dipandhali.hermesnative.core.model.CronRunDto
  * A bottom sheet rather than a second screen: the detail is a read-mostly view
  * that always returns to the same list, and a sheet keeps that list one gesture
  * away. Long content (a prompt, a history) scrolls inside the sheet.
+ *
+ * The layout is deliberately not one flat table. A cron job carries a dozen
+ * facts of very different weight, and a uniform label/value grid gives them all
+ * the same emphasis, which is what made it read as clutter. So it is tiered:
+ * an identity header, then the actions, then the facts grouped by what they are
+ * about, each fact an M3 [ListItem] with real padding and typography rather than
+ * a 90dp label column. Whatever a row would only repeat — the raw expression
+ * shown twice, "Enabled: Yes" beside a Paused pill — is dropped rather than
+ * restated.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun JobDetailSheet(
     job: CronJobDto,
@@ -90,179 +105,89 @@ fun JobDetailSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 640.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .verticalScroll(rememberScrollState()),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(job.label, style = MaterialTheme.typography.titleLarge)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        StatusPill(status.label(), status)
-                        Text(
-                            text = job.scheduleText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            DetailHeader(job, status)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (running) {
+                    RunningIndicator(runningElapsed)
                 }
-            }
 
-            if (running) {
-                RunningIndicator(runningElapsed)
-            }
-
-            if (job.readOnly) {
-                Notice("This task belongs to another profile and is read-only here.")
-            }
-
-            if (job.isScriptJob) {
-                Notice(
-                    "Script task: runs the configured script on schedule and delivers its " +
-                        "stdout. No agent, prompt, or skills are used.",
-                )
-            }
-
-            if (!job.readOnly) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onRun, enabled = !running) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("Run now", Modifier.padding(start = 8.dp))
-                    }
-                    TextButton(onClick = onToggleRunning) {
-                        Icon(
-                            imageVector = if (resumable) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(if (resumable) "Resume" else "Pause", Modifier.padding(start = 8.dp))
-                    }
+                val alert = job.lastError ?: job.lastDeliveryError
+                if (!alert.isNullOrBlank()) {
+                    Notice(alert, isError = true)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onEdit) {
-                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("Edit", Modifier.padding(start = 8.dp))
-                    }
-                    TextButton(onClick = onDuplicate) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("Duplicate", Modifier.padding(start = 8.dp))
-                    }
-                    TextButton(onClick = { confirmDelete = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Delete,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                        Text("Delete", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            DetailSection("Schedule") {
-                DetailRow("Expression", job.schedule?.expressionText ?: job.scheduleDisplay.orEmpty())
-                job.schedule?.runAt?.takeIf { it.isNotBlank() }?.let { DetailRow("Runs at", it) }
-                DetailRow("Enabled", if (job.enabled) "Yes" else "No")
-                job.nextRunAt?.takeIf { it.isNotBlank() }?.let { DetailRow("Next run", it.shortStamp()) }
-                job.lastRunAt?.takeIf { it.isNotBlank() }?.let { DetailRow("Last run", it.shortStamp()) }
-                job.repeat?.let { repeat ->
-                    DetailRow(
-                        "Repeat",
-                        when (repeat.times) {
-                            null -> "Forever"
-                            1 -> "Once"
-                            else -> "${repeat.completed} of ${repeat.times}"
-                        },
+                if (job.readOnly) {
+                    Notice(
+                        "This task belongs to another profile and is read-only here. "
+                            + "Switch to ${job.ownerProfile ?: "its profile"} to run or edit it.",
+                    )
+                } else if (job.isScriptJob) {
+                    Notice(
+                        "Script task: runs the configured script on schedule and delivers "
+                            + "its stdout. No agent, prompt, or skills are used.",
                     )
                 }
-                job.deliver?.takeIf { it.isNotBlank() }?.let { DetailRow("Deliver to", it) }
-                DetailRow("Profile", job.ownerProfile ?: "Server default")
-                DetailRow("Completion toasts", if (job.toastNotifications) "On" else "Off")
-                DetailRow("Tasks badge", if (job.badgeNotifications) "On" else "Off")
-                job.model?.takeIf { it.isNotBlank() }?.let {
-                    DetailRow("Model", listOfNotNull(job.provider, it).joinToString(" · "))
-                }
-            }
 
-            if (job.isScriptJob) {
-                if (!job.script.isNullOrBlank()) {
-                    DetailSection("Script") {
-                        MonoBlock(job.script!!)
-                        job.workdir?.takeIf { it.isNotBlank() }?.let { DetailRow("Working dir", it) }
-                    }
+                if (!job.readOnly) {
+                    JobActions(
+                        running = running,
+                        resumable = resumable,
+                        onRun = onRun,
+                        onToggleRunning = onToggleRunning,
+                        onEdit = onEdit,
+                        onDuplicate = onDuplicate,
+                        onDelete = { confirmDelete = true },
+                    )
                 }
-            } else if (!job.prompt.isNullOrBlank()) {
-                DetailSection("Prompt") {
-                    MonoBlock(job.prompt!!)
-                }
-            }
 
-            if (job.allSkills.isNotEmpty()) {
-                DetailSection("Skills") {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    ) {
-                        job.allSkills.forEach { skill ->
-                            AssistChip(onClick = {}, label = { Text(skill) })
+                DetailFacts(job)
+
+                if (job.isScriptJob) {
+                    if (!job.script.isNullOrBlank()) {
+                        DetailBlock("Script") {
+                            MonoBlock(job.script!!)
+                            job.workdir?.takeIf { it.isNotBlank() }?.let {
+                                Text(
+                                    text = "Working directory: $it",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
+                } else if (!job.prompt.isNullOrBlank()) {
+                    DetailBlock("Prompt") { MonoBlock(job.prompt!!) }
                 }
-            }
 
-            val error = job.lastError ?: job.lastDeliveryError
-            if (!error.isNullOrBlank()) {
-                Notice(error, isError = true)
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Run history", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                if (historyTotal > 0) {
-                    Text(
-                        text = "${history.size} of $historyTotal",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            when {
-                isHistoryLoading && history.isEmpty() -> Box(
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator(Modifier.size(24.dp)) }
-
-                history.isEmpty() -> Text(
-                    text = "No runs yet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    history.forEach { run ->
-                        RunRow(run = run, onClick = { onOpenRun(run) })
-                    }
-                    if (history.size < historyTotal) {
-                        TextButton(
-                            onClick = onLoadMore,
-                            enabled = !isHistoryLoading,
+                if (job.allSkills.isNotEmpty()) {
+                    DetailBlock("Skills") {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            if (isHistoryLoading) {
-                                CircularProgressIndicator(Modifier.size(16.dp))
-                            } else {
-                                Text("Load more")
+                            job.allSkills.forEach { skill ->
+                                AssistChip(onClick = {}, label = { Text(skill) })
                             }
                         }
                     }
                 }
+
+                RunHistory(
+                    history = history,
+                    historyTotal = historyTotal,
+                    isLoading = isHistoryLoading,
+                    onLoadMore = onLoadMore,
+                    onOpenRun = onOpenRun,
+                )
             }
         }
     }
@@ -287,6 +212,242 @@ fun JobDetailSheet(
     }
 }
 
+/**
+ * The identity block: what this job is, whether it is healthy, and when it runs.
+ *
+ * The schedule summary is the human phrase the server derived ("every 1h",
+ * "0 * * * *") rather than the raw expression repeated — the expression is a
+ * fact about the job, not its name, and printing it here as well is the kind of
+ * duplication that made the old sheet feel dense.
+ */
+@Composable
+private fun DetailHeader(job: CronJobDto, status: CronStatus) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = job.label,
+            style = MaterialTheme.typography.headlineSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            StatusPill(status.label(), status)
+            ScheduleChip(job.scheduleText)
+        }
+    }
+}
+
+/** The schedule summary, as a quiet monospace chip beside the status. */
+@Composable
+private fun ScheduleChip(text: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        shape = CircleShape,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(14.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * The job's actions, in two tiers.
+ *
+ * "Run now" is the one filled action: it is what you open a task to do. Pause /
+ * Resume is tonal — a real action, but not the primary one. Edit, Duplicate and
+ * Delete are a quieter third tier, and Delete carries the error colour because
+ * it is the only one that cannot be undone. Splitting a nine-button wall into
+ * tiers is the difference between a toolbar and a decision.
+ */
+@Composable
+private fun JobActions(
+    running: Boolean,
+    resumable: Boolean,
+    onRun: () -> Unit,
+    onToggleRunning: () -> Unit,
+    onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onRun, enabled = !running) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("Run now", Modifier.padding(start = 8.dp))
+            }
+            FilledTonalButton(onClick = onToggleRunning, enabled = !running) {
+                Icon(
+                    imageVector = if (resumable) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(if (resumable) "Resume" else "Pause", Modifier.padding(start = 8.dp))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onEdit) {
+                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("Edit", Modifier.padding(start = 8.dp))
+            }
+            OutlinedButton(onClick = onDuplicate) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("Duplicate", Modifier.padding(start = 8.dp))
+            }
+            OutlinedButton(onClick = onDelete) {
+                Icon(
+                    imageVector = Icons.Rounded.Delete,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.error,
+                )
+                Text("Delete", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
+/**
+ * The job's facts, grouped by subject and rendered as M3 list items.
+ *
+ * Three short sections ("Schedule", "Delivery", "Notifications") read far faster
+ * than one twelve-row table: the eye can stop at the group it wants instead of
+ * scanning every row. Rows that would only restate a fact already shown above —
+ * the expression, the enabled flag — are simply absent.
+ */
+@Composable
+private fun DetailFacts(job: CronJobDto) {
+    val repeat = job.repeat?.let { r ->
+        when (r.times) {
+            null -> "Repeats forever"
+            1 -> "Runs once"
+            else -> "${r.completed} of ${r.times} runs used"
+        }
+    }
+
+    Column {
+        ListSection("Schedule") {
+            DetailEntry(
+                icon = Icons.Rounded.Schedule,
+                headline = "Schedule",
+                supporting = job.scheduleText,
+            )
+            job.nextRunAt?.takeIf { it.isNotBlank() }?.let {
+                DetailEntry(icon = Icons.Rounded.History, headline = "Next run", supporting = it.shortStamp())
+            }
+            job.lastRunAt?.takeIf { it.isNotBlank() }?.let {
+                DetailEntry(icon = Icons.Rounded.History, headline = "Last run", supporting = it.shortStamp())
+            }
+            repeat?.let {
+                DetailEntry(icon = Icons.Rounded.History, headline = "Repeat", supporting = it)
+            }
+            job.schedule?.runAt?.takeIf { it.isNotBlank() }?.let {
+                DetailEntry(icon = Icons.Rounded.Schedule, headline = "Runs at", supporting = it)
+            }
+        }
+
+        ListSection("Delivery") {
+            DetailEntry(
+                icon = Icons.Rounded.PlayArrow,
+                headline = "Deliver to",
+                supporting = job.deliver?.takeIf { it.isNotBlank() } ?: "local",
+            )
+            DetailEntry(
+                icon = Icons.Rounded.Article,
+                headline = "Profile",
+                supporting = job.ownerProfile ?: "Server default",
+            )
+            val modelLine = job.model?.takeIf { it.isNotBlank() }
+                ?.let { model -> listOfNotNull(job.provider?.takeIf { it.isNotBlank() }, model).joinToString(" · ") }
+            if (job.isScriptJob) {
+                DetailEntry(
+                    icon = Icons.Rounded.Article,
+                    headline = "Mode",
+                    supporting = "Script (no agent)",
+                )
+            } else {
+                DetailEntry(
+                    icon = Icons.Rounded.Article,
+                    headline = "Model",
+                    supporting = modelLine ?: "Profile default",
+                )
+            }
+        }
+
+        ListSection("Notifications") {
+            DetailEntry(
+                icon = Icons.Rounded.Notifications,
+                headline = "Completion toasts",
+                supporting = if (job.toastNotifications) "On" else "Off",
+            )
+            DetailEntry(
+                icon = Icons.Rounded.Notifications,
+                headline = "Tasks badge",
+                supporting = if (job.badgeNotifications) "On" else "Off",
+            )
+        }
+    }
+}
+
+/** A titled group of list entries, with the section label the settings screens use. */
+@Composable
+private fun ListSection(title: String, content: @Composable () -> Unit) {
+    Column {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
+        )
+        content()
+    }
+}
+
+/** One fact, as an M3 [ListItem]: leading icon, headline, value as supporting text. */
+@Composable
+private fun DetailEntry(icon: ImageVector, headline: String, supporting: String) {
+    ListItem(
+        leadingContent = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        headlineContent = {
+            Text(headline, style = MaterialTheme.typography.bodyMedium)
+        },
+        supportingContent = {
+            Text(
+                text = supporting.ifBlank { "—" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.padding(vertical = 2.dp),
+    )
+}
+
 @Composable
 private fun StatusPill(label: String, status: CronStatus) {
     val (container, content) = when (status) {
@@ -308,32 +469,16 @@ private fun StatusPill(label: String, status: CronStatus) {
     }
 }
 
+/** A titled block of free content (prompt, script), headed like a list section. */
 @Composable
-private fun DetailSection(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun DetailBlock(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = title.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
         )
         content()
-    }
-}
-
-@Composable
-private fun DetailRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(90.dp),
-        )
-        Text(
-            text = value.ifBlank { "—" },
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.weight(1f),
-        )
     }
 }
 
@@ -402,44 +547,123 @@ private fun RunningIndicator(elapsed: Double) {
     }
 }
 
+/**
+ * The run history, as M3 list items.
+ *
+ * Each run is one row: the log icon, the filename, the usage strip as supporting
+ * text, and a chevron because tapping opens the log. The old version was a plain
+ * surface with no affordance that it led anywhere.
+ */
 @Composable
-private fun RunRow(run: CronRunDto, onClick: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-    ) {
+private fun RunHistory(
+    history: List<CronRunDto>,
+    historyTotal: Int,
+    isLoading: Boolean,
+    onLoadMore: () -> Unit,
+    onOpenRun: (CronRunDto) -> Unit,
+) {
+    Column {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Article,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+            Text(
+                text = "Run history",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
             )
-            Column(Modifier.weight(1f)) {
+            if (historyTotal > 0) {
                 Text(
-                    text = run.filename.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = "${history.size} of $historyTotal",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                run.usage?.let { usage ->
-                    val strip = formatUsageStrip(usage)
-                    if (strip.isNotBlank()) {
-                        Text(
-                            text = strip,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            }
+        }
+
+        when {
+            isLoading && history.isEmpty() -> Box(
+                Modifier.fillMaxWidth().padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) { CircularProgressIndicator(Modifier.size(24.dp)) }
+
+            history.isEmpty() -> Text(
+                text = "No runs yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+
+            else -> {
+                history.forEach { run ->
+                    RunRow(run = run, onClick = { onOpenRun(run) })
+                }
+                if (history.size < historyTotal) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        TextButton(onClick = onLoadMore, enabled = !isLoading) {
+                            if (isLoading) {
+                                CircularProgressIndicator(Modifier.size(16.dp))
+                            } else {
+                                Text("Load more")
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun RunRow(run: CronRunDto, onClick: () -> Unit) {
+    val strip = run.usage?.let { formatUsageStrip(it) }.orEmpty()
+    ListItem(
+        leadingContent = {
+            Icon(
+                imageVector = Icons.Rounded.Article,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        headlineContent = {
+            Text(
+                text = run.filename.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        supportingContent = if (strip.isNotBlank()) {
+            {
+                Text(
+                    text = strip,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            null
+        },
+        trailingContent = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier
+            .padding(vertical = 2.dp)
+            .clickable(onClick = onClick),
+    )
 }
 
 @Composable
@@ -485,7 +709,7 @@ private fun RunDetailDialog(
 }
 
 /** The token/cost/duration strip, mirroring the WebUI's usage line. */
-internal fun formatUsageStrip(usage: com.dipandhali.hermesnative.core.model.CronRunUsageDto): String {
+internal fun formatUsageStrip(usage: CronRunUsageDto): String {
     val parts = mutableListOf<String>()
     val input = formatTokenCount(usage.inputTokens)
     val output = formatTokenCount(usage.outputTokens)
