@@ -87,6 +87,20 @@ fun HomeFabMenu(
     modifier: Modifier = Modifier,
 ) {
     Box(modifier) {
+        // Tapping anywhere that is not a chip leaves edit mode. Declared first
+        // so the chips and the FAB menu sit above it and keep their own taps —
+        // a full-size sibling added later would swallow every chip tap.
+        if (editing) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onEditingChange(false) },
+                    ),
+            )
+        }
         PinnedPanelRow(
             pinned = pinned,
             editing = editing,
@@ -116,20 +130,6 @@ fun HomeFabMenu(
                 .align(Alignment.BottomEnd)
                 .padding(end = FAB_END_PADDING, bottom = 8.dp),
         )
-        // Tapping anywhere that is not a chip leaves edit mode. Last in the Box
-        // so the chips and the FAB menu sit above it and keep their own taps.
-        if (editing) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .semantics { contentDescription = "Finish unpinning" }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { onEditingChange(false) },
-                    ),
-            )
-        }
     }
 }
 
