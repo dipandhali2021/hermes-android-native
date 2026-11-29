@@ -238,15 +238,16 @@ fun SessionsListScreen(
                                 }
                             },
                             modifier = Modifier
-                                // The wider share: while typing, search is the
-                                // control in use, so the picker yields to it.
-                                .weight(1.7f)
+                                // The larger share: while typing, search is the
+                                // control in use, so the picker gives up some
+                                // width — but not so much that the picker's own
+                                // label has to wrap onto a second line.
+                                .weight(1.35f)
                                 .heightIn(min = 56.dp),
                         )
                         ProjectFilterButton(
                             label = state.projectFilterLabel(),
                             dotColor = state.activeProjectColor(),
-                            compact = true,
                             modifier = Modifier.weight(1f),
                             onClick = viewModel::openProjectSheet,
                         )
@@ -256,16 +257,18 @@ fun SessionsListScreen(
                         // almost the whole row, which read as the icon being a
                         // stray afterthought rather than a control.
                         //
-                        // A fixed 48dp height, not a fill: the filter row's height
-                        // is its tallest child, so a button that filled it would
-                        // stretch to whatever the picker beside it grew to.
+                        // A fixed 56dp height — the same as the expanded field —
+                        // so the row does not change height when search opens.
+                        // It is a fixed height rather than a fill because the
+                        // filter row's height is its tallest child, and a fill
+                        // would stretch the button to whatever the picker grew to.
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             shape = MaterialTheme.shapes.extraLarge,
                             modifier = Modifier
                                 .weight(1.2f)
-                                .height(48.dp)
+                                .height(56.dp)
                                 .clip(MaterialTheme.shapes.extraLarge)
                                 .clickable { searchExpanded = true },
                         ) {
@@ -653,16 +656,14 @@ private fun SelectionTopBar(
  * shrinks to fit those lines before the button grows, so a name stays complete
  * rather than being clipped.
  *
- * [compact] is the state where search is open and the picker has less width: it
- * still shows the whole label, just with a tighter single line, so the two
- * controls share the row without either one wrapping into a tall block.
+ * Its height is fixed at the expanded field's 56dp so the filter row keeps the
+ * same height whether or not search is open — expanding must not nudge the list.
  */
 @Composable
 private fun ProjectFilterButton(
     label: String,
     dotColor: String?,
     modifier: Modifier = Modifier,
-    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     val active = dotColor != null
@@ -679,12 +680,12 @@ private fun ProjectFilterButton(
         },
         shape = MaterialTheme.shapes.extraLarge,
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .height(56.dp)
             .clip(MaterialTheme.shapes.extraLarge)
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -708,9 +709,9 @@ private fun ProjectFilterButton(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 minTextSize = 10.sp,
-                // Compact still wraps if it must, but two lines is the most it
-                // is allowed before the font starts giving way.
-                maxLines = if (compact) 2 else 3,
+                // Two lines is the most it is allowed before the font gives way;
+                // the button shares its row, so a taller label would grow the row.
+                maxLines = 2,
                 modifier = Modifier.weight(1f),
             )
             Icon(
