@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -150,6 +151,28 @@ fun JobFormSheet(
                 },
             )
 
+            // Under the heading, outside the scroll: a save that failed has to be
+            // visible the moment it happens. Inside the scroll it sat at the very
+            // bottom, so the error only existed for anyone who scrolled to the end
+            // — which, after tapping Save at the top, is nobody.
+            if (error != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 4.dp),
+                ) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+
             // The scroll region, with a fade at its top edge: the fields blend
             // into the pinned heading instead of being sliced by a hard line
             // when they pass beneath it. The scrim is drawn *over* the content
@@ -234,6 +257,25 @@ fun JobFormSheet(
                         onSelect = { m, p -> model = m; provider = p },
                     )
 
+                    // Above the notification toggles: the skill list belongs with
+                    // the other run configuration (model, deliver, profile), not
+                    // with the two notification switches, which are about how the
+                    // result is reported rather than what runs.
+                    //
+                    // Always present for an agent job, even before the skills load
+                    // or when the server has none: it is a form field, not a
+                    // conditional. A script job has no agent to invoke skills, so
+                    // it is omitted.
+                    if (skillsFieldVisible(editing?.isScriptJob == true)) {
+                        SkillPicker(
+                            all = skills,
+                            selected = selectedSkills,
+                            readOnly = !skillsEditable(editing?.id != null),
+                            loading = loading,
+                            onChange = { selectedSkills = it },
+                        )
+                    }
+
                     ToggleRow(
                         label = "Completion toasts",
                         hint = "Show a toast when this task finishes.",
@@ -247,35 +289,6 @@ fun JobFormSheet(
                         checked = badgeNotifications,
                         onChange = { badgeNotifications = it },
                     )
-
-                    // Last, matching the WebUI's field order. Always present for an
-                    // agent job, even before the skills load or when the server has
-                    // none: it is a form field, not a conditional. A script job has
-                    // no agent to invoke skills, so it is omitted.
-                    if (skillsFieldVisible(editing?.isScriptJob == true)) {
-                        SkillPicker(
-                            all = skills,
-                            selected = selectedSkills,
-                            readOnly = !skillsEditable(editing?.id != null),
-                            loading = loading,
-                            onChange = { selectedSkills = it },
-                        )
-                    }
-
-                    if (error != null) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = error,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
-                    }
                 }
 
                 // The blend itself. Height is one field's worth, not a hairline:
@@ -451,23 +464,47 @@ private fun ScheduleEditor(
                 onSelect = { v -> onValuesChange(values.copy(monthDay = v.toInt())) },
             )
         }
-        if (ScheduleField.TIME in fields) {
+        val hasTime = ScheduleField.TIME in fields
+
+        if (hasTime) {
             val label = "%02d:%02d".format(values.hour, values.minute)
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = MaterialTheme.shapes.medium,
-                onClick = onPickTime,
+            // The time picker and the expression share one row: the expression is
+            // literally the time the user just chose, so putting it beside the
+            // control that sets it makes the mapping visible instead of asking
+            // them to connect two fields three lines apart. It is a chip, not a
+            // field — same height and width as the time button so the row reads
+            // as one unit, and a distinct container so it is not mistaken for a
+            // third editable control.
+            Row(
                 modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = MaterialTheme.shapes.medium,
+                    onClick = onPickTime,
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Text("Time", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Text(text = label, style = MaterialTheme.typography.bodyMedium)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Time",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(text = label, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
+                ScheduleExpressionChip(
+                    schedule = schedule,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
+
         if (ScheduleField.MINUTE in fields) {
             val minutes = (0 until 60 step 5).map { it.toString() to "%02d".format(it) }
             DropdownField(
@@ -478,6 +515,9 @@ private fun ScheduleEditor(
             )
         }
 
+        // With a time row the expression is already shown beside the picker, and
+        // repeating it below would be noise. The one preset that still needs an
+        // editable expression below is Custom, which has no time field.
         if (preset == SchedulePreset.CUSTOM) {
             OutlinedTextField(
                 value = schedule,
@@ -488,38 +528,75 @@ private fun ScheduleEditor(
                 supportingText = { Text("A cron expression or shorthand like 'every 1h'.") },
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (scheduleKindOf(schedule) == ScheduleKind.ONCE) {
-                Surface(
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "This runs once and is removed after it fires. "
-                            + "Use 'every 30m' to keep a recurring job.",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
-            }
-        } else {
+        }
+
+        // Hourly has no time row, so its computed expression needs a chip of its
+        // own; the time-bearing presets already show it beside the picker.
+        if (!hasTime && preset != SchedulePreset.CUSTOM) {
+            ScheduleExpressionChip(schedule = schedule, modifier = Modifier.fillMaxWidth())
+        }
+
+        if (preset == SchedulePreset.CUSTOM && scheduleKindOf(schedule) == ScheduleKind.ONCE) {
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = schedule,
+                    text = "This runs once and is removed after it fires. "
+                        + "Use 'every 30m' to keep a recurring job.",
                     style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(12.dp),
                 )
             }
+        }
+
+        if (preset != SchedulePreset.CUSTOM) {
             Text(
                 text = "Time is server time; tasks run server-side.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * The cron expression the preset controls produced, as a read-only chip.
+ *
+ * Tinted with a distinct container so it reads as the value the app computed
+ * rather than as another field the user is meant to fill in — it is the bridge
+ * between "every weekday at 09:00" and `0 9 * * 1-5`, and a plain surface would
+ * let it blend into the form and lose that job.
+ */
+@Composable
+private fun ScheduleExpressionChip(
+    schedule: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Schedule,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = schedule,
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 8.dp),
             )
         }
     }
