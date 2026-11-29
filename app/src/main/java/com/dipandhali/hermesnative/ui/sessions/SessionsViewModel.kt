@@ -80,14 +80,27 @@ class SessionsViewModel @Inject constructor(
     }
 
     fun refresh() {
-        _state.update { it.copy(isLoading = it.sessions.isEmpty(), error = null) }
+        // Blocking only when there is nothing to show yet; with rows present
+        // this is a refresh, and the list stays put under the indicator.
+        val blocking = _state.value.sessions.isEmpty()
+        _state.update {
+            it.copy(isLoading = blocking, isRefreshing = !blocking, error = null)
+        }
         viewModelScope.launch {
             repository.list()
                 .onSuccess { rows ->
-                    _state.update { it.copy(sessions = rows, isLoading = false) }
+                    _state.update {
+                        it.copy(sessions = rows, isLoading = false, isRefreshing = false)
+                    }
                 }
                 .onFailure { error ->
-                    _state.update { it.copy(isLoading = false, error = error.toMessage()) }
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            error = error.toMessage(),
+                        )
+                    }
                 }
         }
     }
@@ -991,6 +1004,11 @@ data class SessionsUiState(
     val sessions: List<SessionRow> = emptyList(),
     val query: String = "",
     val isLoading: Boolean = false,
+    /**
+     * A user-initiated reload, distinct from the first paint. The rows stay on
+     * screen under the pull indicator, so the list never flashes blank.
+     */
+    val isRefreshing: Boolean = false,
     /** Which bucket the All Sessions screen shows; Home uses its own switch. */
     val sessionFilter: SessionListFilter = SessionListFilter.ALL,
     /** True while the home composer is creating a session before navigating. */

@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -175,6 +176,14 @@ fun SessionsListScreen(
                     )
                 }
 
+                // Pull-to-refresh wraps the content so the gesture works from
+                // the list and from the empty state alike; the indicator rides
+                // above whatever is on screen.
+                PullToRefreshBox(
+                    isRefreshing = state.isRefreshing,
+                    onRefresh = viewModel::refresh,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
                 when {
                     state.isLoading -> Box(
                         Modifier.fillMaxSize(),
@@ -227,6 +236,7 @@ fun SessionsListScreen(
                             )
                         }
                     }
+                }
                 }
             }
 
