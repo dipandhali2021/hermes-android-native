@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -54,7 +55,7 @@ data class FabMenuAction(
     val label: String,
     val icon: ImageVector,
     val onClick: () -> Unit,
-    val selected: Boolean = false,
+    val pinned: Boolean = false,
 )
 
 /**
@@ -89,6 +90,7 @@ fun FabMenu(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    header: String? = null,
 ) {
     val rotation by animateFloatAsState(
         targetValue = if (expanded) 135f else 0f,
@@ -101,6 +103,21 @@ fun FabMenu(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (header != null) {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Text(
+                    text = header,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 4.dp, bottom = 2.dp),
+                )
+            }
+        }
+
         // Items animate outwards from the button: the last one is furthest away, so
         // it enters first and leaves last, which reads as the stack unfolding
         // rather than being painted on.
@@ -147,7 +164,9 @@ fun FabMenu(
                 .size(56.dp)
                 .semantics {
                     customActions = actions.map { action ->
-                        CustomAccessibilityAction(action.label) {
+                        CustomAccessibilityAction(
+                            if (action.pinned) "Unpin ${action.label}" else "Pin ${action.label}",
+                        ) {
                             action.onClick()
                             true
                         }
@@ -200,12 +219,12 @@ private fun FabMenuItem(
             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f),
         ) + fadeOut(),
     ) {
-        val container = if (action.selected) {
+        val container = if (action.pinned) {
             MaterialTheme.colorScheme.primary
         } else {
             MaterialTheme.colorScheme.secondaryContainer
         }
-        val content = if (action.selected) {
+        val content = if (action.pinned) {
             MaterialTheme.colorScheme.onPrimary
         } else {
             MaterialTheme.colorScheme.onSecondaryContainer
@@ -223,6 +242,11 @@ private fun FabMenuItem(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    onClickLabel = if (action.pinned) {
+                        "Unpin ${action.label}"
+                    } else {
+                        "Pin ${action.label}"
+                    },
                     onClick = action.onClick,
                 ),
         ) {
@@ -241,7 +265,15 @@ private fun FabMenuItem(
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (action.pinned) {
+                    Icon(
+                        imageVector = Icons.Rounded.PushPin,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
     }
