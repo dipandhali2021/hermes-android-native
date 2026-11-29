@@ -181,7 +181,7 @@ fun JobDetailSheet(
                     if (job.isScriptJob) {
                         if (!job.script.isNullOrBlank()) {
                             DetailBlock("Script") {
-                                MonoBlock(job.script!!)
+                                MonoBlock(job.script!!, mono = true)
                                 job.workdir?.takeIf { it.isNotBlank() }?.let {
                                     Text(
                                         text = "Working directory: $it",
@@ -648,7 +648,17 @@ private fun DetailBlock(title: String, content: @Composable () -> Unit) {
 }
 
 /**
- * A prompt or script body, monospaced so it reads as data, not prose.
+ * A prompt or script body, in the app's own typeface at reading size.
+ *
+ * Sized at `bodyMedium`, the same step as a fact row's value, rather than the
+ * `bodySmall` it used to take. A prompt is the one thing on the sheet you actually
+ * read through, and at `bodySmall` it sat a step below the labels around it, so the
+ * most substantial content on the page was the smallest.
+ *
+ * Scripts stay monospaced — they are data, and the fixed pitch is what makes the
+ * indentation legible — but a prompt is prose and takes the regular face like the
+ * rest of the sheet. `mono` selects between them rather than having two components
+ * that would otherwise drift apart.
  *
  * Filled with `secondaryContainer` rather than a surface role. Every surface step
  * sits within ~1.05–1.11 of the sheet and its cards, which is not enough to tell
@@ -664,7 +674,7 @@ private fun DetailBlock(title: String, content: @Composable () -> Unit) {
  * readable under the field's own colour rather than the sheet's.
  */
 @Composable
-private fun MonoBlock(text: String) {
+private fun MonoBlock(text: String, mono: Boolean = false) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -673,25 +683,35 @@ private fun MonoBlock(text: String) {
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = if (mono) FontFamily.Monospace else null,
+            lineHeight = MaterialTheme.typography.bodyMedium.lineHeight,
             modifier = Modifier.padding(12.dp),
         )
     }
 }
 
+/**
+ * An informational aside or an error alert.
+ *
+ * The non-error variant is deliberately *neutral*: it used to be filled with
+ * `secondaryContainer`, which is now the prompt block's colour, and two different
+ * kinds of thing sharing one fill is exactly the confusion the prompt tint was
+ * meant to end. An aside is chrome — it explains the sheet, it is not the content
+ * — so it takes a plain surface step rather than a hue.
+ */
 @Composable
 private fun Notice(text: String, isError: Boolean = false) {
     Surface(
         color = if (isError) {
             MaterialTheme.colorScheme.errorContainer
         } else {
-            MaterialTheme.colorScheme.secondaryContainer
+            MaterialTheme.colorScheme.surfaceVariant
         },
         contentColor = if (isError) {
             MaterialTheme.colorScheme.onErrorContainer
         } else {
-            MaterialTheme.colorScheme.onSecondaryContainer
+            MaterialTheme.colorScheme.onSurfaceVariant
         },
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth(),
