@@ -3,6 +3,8 @@ package com.dipandhali.hermesnative.ui.panels.scheduled
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -210,14 +212,6 @@ fun JobFormSheet(
                 onSelect = { m, p -> model = m; provider = p },
             )
 
-            if (editing?.isScriptJob != true && skills.isNotEmpty()) {
-                SkillPicker(
-                    all = skills.mapNotNull { it.name },
-                    selected = selectedSkills,
-                    onChange = { selectedSkills = it },
-                )
-            }
-
             ToggleRow(
                 label = "Completion toasts",
                 hint = "Show a toast when this task finishes.",
@@ -231,6 +225,20 @@ fun JobFormSheet(
                 checked = badgeNotifications,
                 onChange = { badgeNotifications = it },
             )
+
+            // Last, matching the WebUI's field order. Always present for an agent
+            // job, even before the skills load or when the server has none: it is
+            // a form field, not a conditional. A script job has no agent to invoke
+            // skills, so it is omitted.
+            if (skillsFieldVisible(editing?.isScriptJob == true)) {
+                SkillPicker(
+                    all = skills,
+                    selected = selectedSkills,
+                    readOnly = !skillsEditable(editing?.id != null),
+                    loading = loading,
+                    onChange = { selectedSkills = it },
+                )
+            }
 
             if (error != null) {
                 Surface(
@@ -525,55 +533,127 @@ private fun ModelField(
 
 private data class ModelOption(val id: String?, val provider: String?, val label: String)
 
-/** A searchable multi-select over the server's skills. */
+/**
+ * A searchable multi-select over the server's skills.
+ *
+ * The WebUI always renders this block for an agent job — it is part of the form,
+ * not an optional extra — so an empty or failed `/api/skills` must still leave the
+ * control in place with an explanation, never remove it. That list can legitimately
+ * come back empty on an install with no skills directory, and a field that silently
+ * disappears reads as a missing feature rather than as "nothing to pick".
+ *
+ * On edit the list is **read-only**, matching the WebUI: the server accepts
+ * `skills` on update but cannot express clearing the list (its handler drops
+ * nulls), so editing it there would let a user remove a skill the save cannot
+ * commit. The selected names are still shown, with the WebUI's own hint.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SkillPicker(
-    all: List<String>,
+    all: List<SkillDto>,
     selected: List<String>,
+    readOnly: Boolean,
+    loading: Boolean,
     onChange: (List<String>) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Skills", style = MaterialTheme.typography.labelMedium)
+        if (readOnly) {
+            // The tags need a caption since there is no field label beside them.
+            Text("Skills", style = MaterialTheme.typography.labelMedium)
+        }
+
         if (selected.isNotEmpty()) {
-            Row(
+            // Wrapping tags rather than a capped row: a job can carry more than
+            // fit on one line, and a "+N" count hides which skills are set.
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                selected.take(6).forEach { name ->
+                selected.forEach { name ->
                     FilterChip(
                         selected = true,
-                        onClick = { onChange(selected - name) },
+                        onClick = { if (!readOnly) onChange(selected - name) },
                         label = { Text(name, maxLines = 1) },
-                        trailingIcon = { Icon(Icons.Rounded.Close, null, Modifier.size(14.dp)) },
+                        trailingIcon = if (readOnly) {
+                            null
+                        } else {
+                            { Icon(Icons.Rounded.Close, null, Modifier.size(14.dp)) }
+                        },
                     )
                 }
-                if (selected.size > 6) Text("+${selected.size - 6}", Modifier.align(Alignment.CenterVertically))
             }
         }
+
+        if (readOnly) {
+            Text(
+                text = "Skill list is not editable after creation.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@Column
+        }
+
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            label = { Text("Add a skill") },
+            label = { Text("Skills") },
             singleLine = true,
-            placeholder = { Text("Search skills") },
+            enabled = !loading,
+            placeholder = { Text("Add skills (optional)…") },
             modifier = Modifier.fillMaxWidth(),
         )
-        val matches = remember(query, all, selected) {
-            if (query.isBlank()) emptyList()
-            else all.filter { it !in selected && it.contains(query, ignoreCase = true) }.take(6)
-        }
-        matches.forEach { name ->
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = MaterialTheme.shapes.small,
-                onClick = {
-                    onChange(selected + name)
-                    query = ""
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(name, Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+        when {
+            loading -> {
+                Text(
+                    text = "Loading skills…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            all.isEmpty() -> {
+                Text(
+                    text = "No skills found on the server. Add them to the skills "
+                        + "directory to choose them here.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            else -> {
+                // Matches on name or category and labels with both, like the
+                // WebUI's picker, so a skill is findable by either.
+                val matches = remember(query, all, selected) {
+                    if (query.isBlank()) {
+                        emptyList()
+                    } else {
+                        all.filter { skill ->
+                            val name = skill.name.orEmpty()
+                            name.isNotBlank() && name !in selected && (
+                                name.contains(query, ignoreCase = true) ||
+                                    skill.category?.contains(query, ignoreCase = true) == true
+                                )
+                        }.take(8)
+                    }
+                }
+                matches.forEach { skill ->
+                    val name = skill.name.orEmpty()
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.small,
+                        onClick = {
+                            onChange(selected + name)
+                            query = ""
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = skill.category?.takeIf { it.isNotBlank() }
+                                ?.let { "$name ($it)" } ?: name,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                }
             }
         }
     }

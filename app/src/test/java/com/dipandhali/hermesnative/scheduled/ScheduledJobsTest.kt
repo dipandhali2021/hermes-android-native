@@ -14,6 +14,8 @@ import com.dipandhali.hermesnative.ui.panels.scheduled.formatTokenCount
 import com.dipandhali.hermesnative.ui.panels.scheduled.isResumable
 import com.dipandhali.hermesnative.ui.panels.scheduled.label
 import com.dipandhali.hermesnative.ui.panels.scheduled.scheduleKindOf
+import com.dipandhali.hermesnative.ui.panels.scheduled.skillsEditable
+import com.dipandhali.hermesnative.ui.panels.scheduled.skillsFieldVisible
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -300,5 +302,26 @@ class CronUsageFormatTest {
         assertEquals("$0.142", formatCost(0.142))
         assertNull(formatCost(0.0))
         assertNull(formatCost(null))
+    }
+}
+
+class SkillsFieldTest {
+
+    @Test
+    fun `the skills field shows for an agent job`() {
+        // The bug this guards: hiding the whole field when /api/skills came back
+        // empty. The field is part of the job, not a function of the listing.
+        assertTrue(skillsFieldVisible(isScriptJob = false))
+    }
+
+    @Test
+    fun `the skills field is hidden only for a script job`() {
+        assertFalse(skillsFieldVisible(isScriptJob = true))
+    }
+
+    @Test
+    fun `the skill list is editable on create and locked on edit`() {
+        assertTrue(skillsEditable(isEditing = false))
+        assertFalse(skillsEditable(isEditing = true))
     }
 }

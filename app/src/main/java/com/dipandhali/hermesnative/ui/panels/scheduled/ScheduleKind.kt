@@ -215,3 +215,25 @@ fun formatCost(usd: Double?): String? {
     if (cost <= 0) return null
     return if (cost < 0.01) "$%.4f".format(cost) else "$%.3f".format(cost)
 }
+
+/**
+ * Whether the create/edit form shows the Skills field.
+ *
+ * The WebUI renders it for every agent job and omits it only for a script
+ * (`no_agent`) job, which runs a fixed script with no agent to invoke skills.
+ * Critically it does **not** depend on whether `/api/skills` returned anything:
+ * an empty or failed skills listing must leave the field in place with an
+ * explanation, never remove it, or a form field that is genuinely part of the
+ * job looks like a missing feature.
+ */
+fun skillsFieldVisible(isScriptJob: Boolean): Boolean = !isScriptJob
+
+/**
+ * Whether the skill list can be edited on this form.
+ *
+ * Only on create. The server's update handler drops null values, so a skill list
+ * cannot be cleared through it; letting a user remove a skill on edit would offer
+ * a save the server silently refuses. The WebUI disables the control for the same
+ * reason and says "Skill list is not editable after creation."
+ */
+fun skillsEditable(isEditing: Boolean): Boolean = !isEditing
