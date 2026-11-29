@@ -5,23 +5,26 @@ import com.dipandhali.hermesnative.core.model.CronJobDto
 import com.dipandhali.hermesnative.ui.panels.scheduled.CronStatus
 import com.dipandhali.hermesnative.ui.panels.scheduled.RowTone
 import com.dipandhali.hermesnative.ui.panels.scheduled.ScheduleKind
-import com.dipandhali.hermesnative.ui.panels.scheduled.badgeShape
-import com.dipandhali.hermesnative.ui.panels.scheduled.pairIn
-import com.dipandhali.hermesnative.ui.theme.hermesFallbackScheme
 import com.dipandhali.hermesnative.ui.panels.scheduled.SchedulePreset
 import com.dipandhali.hermesnative.ui.panels.scheduled.SchedulePresets
 import com.dipandhali.hermesnative.ui.panels.scheduled.ScheduleValues
+import com.dipandhali.hermesnative.ui.panels.scheduled.SegmentCorner
+import com.dipandhali.hermesnative.ui.panels.scheduled.badgeShape
 import com.dipandhali.hermesnative.ui.panels.scheduled.canResume
+import com.dipandhali.hermesnative.ui.panels.scheduled.cardSurfaceFor
 import com.dipandhali.hermesnative.ui.panels.scheduled.cronStatusOf
 import com.dipandhali.hermesnative.ui.panels.scheduled.expression
 import com.dipandhali.hermesnative.ui.panels.scheduled.formatCost
 import com.dipandhali.hermesnative.ui.panels.scheduled.formatTokenCount
 import com.dipandhali.hermesnative.ui.panels.scheduled.isResumable
 import com.dipandhali.hermesnative.ui.panels.scheduled.label
+import com.dipandhali.hermesnative.ui.panels.scheduled.pairIn
 import com.dipandhali.hermesnative.ui.panels.scheduled.scheduleKindOf
+import com.dipandhali.hermesnative.ui.panels.scheduled.segmentCornerFor
 import com.dipandhali.hermesnative.ui.panels.scheduled.skillsEditable
 import com.dipandhali.hermesnative.ui.panels.scheduled.skillsFieldVisible
 import com.dipandhali.hermesnative.ui.theme.HermesCustomShapes
+import com.dipandhali.hermesnative.ui.theme.hermesFallbackScheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -429,9 +432,58 @@ class PetalShapeTest {
 }
 
 /**
+ * A group of fact rows is drawn as one segmented container: the first row is
+ * rounded on top, the last on the bottom, and the rows between are nearly square
+ * so the group reads as a single object with seams. Getting an edge case wrong
+ * (a one-row group, or the second row of two being treated as a middle) shows up
+ * as a gap or a stray corner in the UI, which is easy to miss by eye and trivial
+ * to assert here.
+ */
+class SegmentCornerTest {
+
+    @Test
+    fun `a lone row is rounded all round`() {
+        // With nothing to join there is no seam to keep square, so a single-row
+        // group must not come out with square corners.
+        assertEquals(SegmentCorner.Single, segmentCornerFor(index = 0, count = 1))
+    }
+
+    @Test
+    fun `the first and last rows are the outer edges`() {
+        assertEquals(SegmentCorner.Top, segmentCornerFor(index = 0, count = 3))
+        assertEquals(SegmentCorner.Bottom, segmentCornerFor(index = 2, count = 3))
+    }
+
+    @Test
+    fun `a row between others is a middle`() {
+        assertEquals(SegmentCorner.Middle, segmentCornerFor(index = 1, count = 3))
+    }
+
+    @Test
+    fun `a two-row group is a top and a bottom, never a middle`() {
+        assertEquals(SegmentCorner.Top, segmentCornerFor(index = 0, count = 2))
+        assertEquals(SegmentCorner.Bottom, segmentCornerFor(index = 1, count = 2))
+    }
+
+    @Test
+    fun `every position in a group is covered exactly once`() {
+        // Guards the ordering of the branches: if `index == 0` were checked after
+        // the middle case, the last row of a long group could fall through.
+        (2..5).forEach { count ->
+            val corners = (0 until count).map { segmentCornerFor(it, count) }
+            assertEquals("count=$count should have one top edge", 1, corners.count { it == SegmentCorner.Top })
+            assertEquals("count=$count should have one bottom edge", 1, corners.count { it == SegmentCorner.Bottom })
+            assertEquals("count=$count should have no Singles", 0, corners.count { it == SegmentCorner.Single })
+        }
+        // A group of one is the exception: it is its own top and bottom at once.
+        assertEquals(SegmentCorner.Single, segmentCornerFor(index = 0, count = 1))
+    }
+}
+
+/**
  * The detail sheet puts each fact's colour on a circular badge and keeps the row
  * itself neutral. Three things there can quietly break, so all three are pinned:
- * the badge's icon on its container, the row's text on the row surface, and the
+ * the badge's icon on its container, the row's text on the card surface, and the
  * shape rhythm that makes the colour column scanable.
  *
  * The badge pair is what a tone actually paints, and it is checked against the
@@ -510,11 +562,29 @@ class DetailBadgeToneTest {
         // same colour, which is the bug this pins.
         schemes.forEach { (dark, mode) ->
             val scheme = hermesFallbackScheme(dark = dark)
-            val ratio = contrast(scheme.surfaceContainerLowest, scheme.surfaceContainerHigh)
+            val card = cardSurfaceFor(scheme, scheme.surfaceContainerHigh)
+            val ratio = contrast(card, scheme.surfaceContainerHigh)
             assertTrue(
                 "$mode row card vs sheet surface was ${"%.2f".format(ratio)}:1, " +
                     "the cards would be invisible",
                 ratio > 1.05,
+            )
+        }
+    }
+
+    @Test
+    fun `the row card is brighter than the sheet in both schemes`() {
+        // The specific regression: picking one fixed role. surfaceContainerLowest
+        // is lighter than the sheet in light mode but *darker* in dark, where it is
+        // a near-black #08080F that the user reported as too dark. The card must be
+        // the brighter role in both.
+        schemes.forEach { (dark, mode) ->
+            val scheme = hermesFallbackScheme(dark = dark)
+            val sheet = scheme.surfaceContainerHigh
+            val card = cardSurfaceFor(scheme, sheet)
+            assertTrue(
+                "$mode card must be brighter than the sheet, got card=$card sheet=$sheet",
+                luminance(card) > luminance(sheet),
             )
         }
     }

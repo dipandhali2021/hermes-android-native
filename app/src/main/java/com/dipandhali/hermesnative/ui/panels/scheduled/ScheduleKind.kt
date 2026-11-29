@@ -294,3 +294,54 @@ fun RowTone.pairIn(scheme: ColorScheme): Pair<Color, Color> =
         RowTone.TERTIARY -> scheme.tertiaryContainer to scheme.onTertiaryContainer
         RowTone.NEUTRAL -> scheme.surfaceContainerHighest to scheme.onSurface
     }
+
+/**
+ * The surface a fact card is painted on, given the sheet behind it.
+ *
+ * The card has to be **brighter** than the sheet in both schemes, or it does not
+ * read as a card at all — which is exactly what went wrong twice. A single role
+ * cannot do this, because the surface family does not run in the same direction
+ * in both modes: `surfaceContainerHighest` is *lighter* than the sheet in dark
+ * but *darker* in light, and the reverse holds for `surfaceContainerLowest`.
+ * Hard-coding one would fix one theme and break the other.
+ *
+ * So the choice is made from the scheme itself: take whichever of the two
+ * extreme container roles is actually brighter than the sheet. Under dynamic
+ * colour the palette is generated from the user's wallpaper and a fixed hex
+ * would have no idea what it was sitting next to; this reads a role instead.
+ *
+ * `sheetSurface` is what the sheet itself is painted with
+ * (`surfaceContainerHigh`), passed in rather than re-derived so the two cannot
+ * disagree.
+ */
+fun cardSurfaceFor(scheme: ColorScheme, sheetSurface: Color): Color {
+    fun luminance(c: Color): Double {
+        fun channel(v: Float): Double {
+            val x = v.toDouble()
+            return if (x <= 0.04045) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(c.red) + 0.7152 * channel(c.green) + 0.0722 * channel(c.blue)
+    }
+    val candidates = listOf(scheme.surfaceContainerLowest, scheme.surfaceBright)
+    return candidates.maxByOrNull { luminance(it) - luminance(sheetSurface) }
+        ?: scheme.surfaceContainerLowest
+}
+
+/** The shape a row takes at [index] of a group of [count] rows. */
+enum class SegmentCorner { Top, Middle, Single, Bottom }
+
+/**
+ * Where a row sits in its group, which decides how its corners are rounded.
+ *
+ * The reference groups related rows into one continuous container rather than a
+ * stack of separate cards: the first row is rounded on top, the last on the
+ * bottom, and the rows between are nearly square so the group reads as a single
+ * object with seams rather than as unrelated tiles. A lone row is rounded all
+ * round, because with nothing to join there is no seam to keep square.
+ */
+fun segmentCornerFor(index: Int, count: Int): SegmentCorner = when {
+    count <= 1 -> SegmentCorner.Single
+    index == 0 -> SegmentCorner.Top
+    index == count - 1 -> SegmentCorner.Bottom
+    else -> SegmentCorner.Middle
+}

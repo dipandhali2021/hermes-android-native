@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -12,9 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AvTimer
@@ -58,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -122,93 +122,100 @@ fun JobDetailSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 640.dp)
-                .verticalScroll(rememberScrollState()),
+                .heightIn(max = 640.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            DetailHeader(job, status)
+            // The identity of the job stays put while its details scroll under it.
+            // Opening a task is usually to read one fact — the next run, the model
+            // — and without this the title and status that say *which* task you are
+            // reading scroll away first.
+            stickyHeader(key = "header") {
+                DetailHeader(job, status)
+            }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                if (running) {
-                    RunningIndicator(runningElapsed)
-                }
+            item(key = "body") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (running) {
+                        RunningIndicator(runningElapsed)
+                    }
 
-                val alert = job.lastError ?: job.lastDeliveryError
-                if (!alert.isNullOrBlank()) {
-                    Notice(alert, isError = true)
-                }
+                    val alert = job.lastError ?: job.lastDeliveryError
+                    if (!alert.isNullOrBlank()) {
+                        Notice(alert, isError = true)
+                    }
 
-                if (job.readOnly) {
-                    Notice(
-                        "This task belongs to another profile and is read-only here. "
-                            + "Switch to ${job.ownerProfile ?: "its profile"} to run or edit it.",
-                    )
-                } else if (job.isScriptJob) {
-                    Notice(
-                        "Script task: runs the configured script on schedule and delivers "
-                            + "its stdout. No agent, prompt, or skills are used.",
-                    )
-                }
+                    if (job.readOnly) {
+                        Notice(
+                            "This task belongs to another profile and is read-only here. "
+                                + "Switch to ${job.ownerProfile ?: "its profile"} to run or edit it.",
+                        )
+                    } else if (job.isScriptJob) {
+                        Notice(
+                            "Script task: runs the configured script on schedule and delivers "
+                                + "its stdout. No agent, prompt, or skills are used.",
+                        )
+                    }
 
-                if (!job.readOnly) {
-                    JobActions(
-                        running = running,
-                        resumable = resumable,
-                        onRun = onRun,
-                        onToggleRunning = onToggleRunning,
-                        onEdit = onEdit,
-                        onDuplicate = onDuplicate,
-                        onDelete = { confirmDelete = true },
-                    )
-                }
+                    if (!job.readOnly) {
+                        JobActions(
+                            running = running,
+                            resumable = resumable,
+                            onRun = onRun,
+                            onToggleRunning = onToggleRunning,
+                            onEdit = onEdit,
+                            onDuplicate = onDuplicate,
+                            onDelete = { confirmDelete = true },
+                        )
+                    }
 
-                DetailFacts(job)
+                    DetailFacts(job)
 
-                if (job.isScriptJob) {
-                    if (!job.script.isNullOrBlank()) {
-                        DetailBlock("Script") {
-                            MonoBlock(job.script!!)
-                            job.workdir?.takeIf { it.isNotBlank() }?.let {
-                                Text(
-                                    text = "Working directory: $it",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                    if (job.isScriptJob) {
+                        if (!job.script.isNullOrBlank()) {
+                            DetailBlock("Script") {
+                                MonoBlock(job.script!!)
+                                job.workdir?.takeIf { it.isNotBlank() }?.let {
+                                    Text(
+                                        text = "Working directory: $it",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    } else if (!job.prompt.isNullOrBlank()) {
+                        DetailBlock("Prompt") { MonoBlock(job.prompt!!) }
+                    }
+
+                    if (job.allSkills.isNotEmpty()) {
+                        DetailBlock("Skills") {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                job.allSkills.forEach { skill ->
+                                    AssistChip(onClick = {}, label = { Text(skill) })
+                                }
                             }
                         }
                     }
-                } else if (!job.prompt.isNullOrBlank()) {
-                    DetailBlock("Prompt") { MonoBlock(job.prompt!!) }
-                }
 
-                if (job.allSkills.isNotEmpty()) {
-                    DetailBlock("Skills") {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            job.allSkills.forEach { skill ->
-                                AssistChip(onClick = {}, label = { Text(skill) })
-                            }
-                        }
-                    }
+                    RunHistory(
+                        history = history,
+                        historyTotal = historyTotal,
+                        isLoading = isHistoryLoading,
+                        onLoadMore = onLoadMore,
+                        onOpenRun = onOpenRun,
+                    )
                 }
-
-                RunHistory(
-                    history = history,
-                    historyTotal = historyTotal,
-                    isLoading = isHistoryLoading,
-                    onLoadMore = onLoadMore,
-                    onOpenRun = onOpenRun,
-                )
             }
         }
     }
@@ -240,27 +247,33 @@ fun JobDetailSheet(
  * "0 * * * *") rather than the raw expression repeated — the expression is a
  * fact about the job, not its name, and printing it here as well is the kind of
  * duplication that made the old sheet feel dense.
+ *
+ * This is the sheet's sticky header, so it paints the sheet's own colour. Without
+ * a background the rows would scroll *through* the title rather than under it,
+ * which is the one thing a sticky header must not do.
  */
 @Composable
 private fun DetailHeader(job: CronJobDto, status: CronStatus) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = job.label,
-            style = MaterialTheme.typography.headlineSmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            StatusPill(status.label(), status)
-            ScheduleChip(job.scheduleText)
+            Text(
+                text = job.label,
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StatusPill(status.label(), status)
+                ScheduleChip(job.scheduleText)
+            }
         }
     }
 }
@@ -356,17 +369,18 @@ private fun JobActions(
 private fun RowTone.pair(): Pair<Color, Color> = pairIn(MaterialTheme.colorScheme)
 
 /**
- * The job's facts, grouped by subject and rendered as tinted M3 list items.
+ * The job's facts, as three labelled groups of rows.
  *
- * Three short sections ("Schedule", "Delivery", "Notifications") read far faster
- * than one twelve-row table: the eye can stop at the group it wants instead of
- * scanning every row. Rows that would only restate a fact already shown above —
- * the expression, the enabled flag — are simply absent.
+ * Each group is one continuous container rather than a stack of separate cards:
+ * the rows butt together with a hairline seam, only the first is rounded on top
+ * and only the last on the bottom, so the group reads as a single object. Separate
+ * spaced cards (the previous build) made every fact compete with every other and
+ * broke the section into unrelated tiles.
  *
- * Every row carries its own container colour and its own icon. Both are doing
- * work: the tint makes each fact a distinct object instead of a line in a wall,
- * and a unique icon means the leading glyph identifies the row rather than
- * merely decorating a family of them (three identical clocks said nothing).
+ * The facts are also tiered by weight rather than presented as one flat table:
+ * three short sections let the eye stop at the one it wants, and rows that would
+ * only restate something already shown above — the raw expression beside the
+ * schedule, the enabled flag beside a Paused pill — are simply absent.
  */
 @Composable
 private fun DetailFacts(job: CronJobDto) {
@@ -380,122 +394,132 @@ private fun DetailFacts(job: CronJobDto) {
     val modelLine = job.model?.takeIf { it.isNotBlank() }
         ?.let { model -> listOfNotNull(job.provider?.takeIf { it.isNotBlank() }, model).joinToString(" · ") }
 
-    Column {
-        ListSection("Schedule") {
-            DetailEntry(
-                icon = Icons.Rounded.Schedule,
-                headline = "Schedule",
-                value = job.scheduleText,
-                tone = RowTone.PRIMARY,
-            )
-            job.nextRunAt?.takeIf { it.isNotBlank() }?.let {
-                DetailEntry(
-                    icon = Icons.Rounded.AvTimer,
-                    headline = "Next run",
-                    value = it.shortStamp(),
-                    tone = RowTone.SECONDARY,
-                )
-            }
-            job.lastRunAt?.takeIf { it.isNotBlank() }?.let {
-                DetailEntry(
-                    icon = Icons.Rounded.Update,
-                    headline = "Last run",
-                    value = it.shortStamp(),
-                    tone = RowTone.TERTIARY,
-                )
-            }
-            repeat?.let {
-                DetailEntry(
-                    icon = Icons.Rounded.EventRepeat,
-                    headline = "Repeat",
-                    value = it,
-                    tone = RowTone.NEUTRAL,
-                )
-            }
-            job.schedule?.runAt?.takeIf { it.isNotBlank() }?.let {
-                DetailEntry(
-                    icon = Icons.Rounded.Bolt,
-                    headline = "Runs at",
-                    value = it,
-                    tone = RowTone.PRIMARY,
-                )
-            }
+    ListGroup(title = "Schedule") {
+        Fact(Icons.Rounded.Schedule, "Schedule", job.scheduleText, RowTone.PRIMARY)
+        job.nextRunAt?.takeIf { it.isNotBlank() }?.let {
+            Fact(Icons.Rounded.AvTimer, "Next run", it.shortStamp(), RowTone.SECONDARY)
         }
+        job.lastRunAt?.takeIf { it.isNotBlank() }?.let {
+            Fact(Icons.Rounded.Update, "Last run", it.shortStamp(), RowTone.TERTIARY)
+        }
+        repeat?.let { Fact(Icons.Rounded.EventRepeat, "Repeat", it, RowTone.NEUTRAL) }
+        job.schedule?.runAt?.takeIf { it.isNotBlank() }?.let {
+            Fact(Icons.Rounded.Bolt, "Runs at", it, RowTone.PRIMARY)
+        }
+    }
 
-        ListSection("Delivery") {
-            DetailEntry(
-                icon = Icons.Rounded.NearMe,
-                headline = "Deliver to",
-                value = job.deliver?.takeIf { it.isNotBlank() } ?: "local",
-                tone = RowTone.SECONDARY,
-            )
-            DetailEntry(
-                icon = Icons.Rounded.Person,
-                headline = "Profile",
-                value = job.ownerProfile ?: "Server default",
-                tone = RowTone.TERTIARY,
-            )
-            if (job.isScriptJob) {
-                DetailEntry(
-                    icon = Icons.Rounded.Terminal,
-                    headline = "Mode",
-                    value = "Script (no agent)",
-                    tone = RowTone.NEUTRAL,
-                )
-            } else {
-                DetailEntry(
-                    icon = Icons.Rounded.Memory,
-                    headline = "Model",
-                    value = modelLine ?: "Profile default",
-                    tone = RowTone.NEUTRAL,
-                )
-            }
+    ListGroup(title = "Delivery") {
+        Fact(
+            Icons.Rounded.NearMe,
+            "Deliver to",
+            job.deliver?.takeIf { it.isNotBlank() } ?: "local",
+            RowTone.SECONDARY,
+        )
+        Fact(Icons.Rounded.Person, "Profile", job.ownerProfile ?: "Server default", RowTone.TERTIARY)
+        if (job.isScriptJob) {
+            Fact(Icons.Rounded.Terminal, "Mode", "Script (no agent)", RowTone.NEUTRAL)
+        } else {
+            Fact(Icons.Rounded.Memory, "Model", modelLine ?: "Profile default", RowTone.NEUTRAL)
         }
+    }
 
-        ListSection("Notifications") {
-            DetailEntry(
-                icon = Icons.Rounded.NotificationsActive,
-                headline = "Completion toasts",
-                value = if (job.toastNotifications) "On" else "Off",
-                tone = RowTone.SECONDARY,
-            )
-            DetailEntry(
-                icon = Icons.Rounded.Badge,
-                headline = "Tasks badge",
-                value = if (job.badgeNotifications) "On" else "Off",
-                tone = RowTone.TERTIARY,
-            )
-        }
+    ListGroup(title = "Notifications") {
+        Fact(
+            Icons.Rounded.NotificationsActive,
+            "Completion toasts",
+            if (job.toastNotifications) "On" else "Off",
+            RowTone.SECONDARY,
+        )
+        Fact(
+            Icons.Rounded.Badge,
+            "Tasks badge",
+            if (job.badgeNotifications) "On" else "Off",
+            RowTone.TERTIARY,
+        )
     }
 }
 
-/** A titled group of list entries, with the section label the settings screens use. */
+/** One fact, collected by [ListGroup] before it is laid out. */
+private data class FactSpec(
+    val icon: ImageVector,
+    val headline: String,
+    val value: String,
+    val tone: RowTone,
+)
+
+/**
+ * Collects [Fact] calls into a list without composing them.
+ *
+ * The rows cannot be laid out as they are declared: each needs to know its index
+ * and the group size to pick its corners, which is only known once all of them
+ * are in. The receiver deliberately has no `@Composable` members, so the block
+ * runs as plain code and the rows compose afterwards in [ListGroup].
+ */
+private class FactCollector {
+    val specs = mutableListOf<FactSpec>()
+    fun add(spec: FactSpec) {
+        specs += spec
+    }
+}
+
+/** Declares one fact in the enclosing [ListGroup]. */
+@Suppress("NOTHING_TO_INLINE")
+private inline fun FactCollector.Fact(
+    icon: ImageVector,
+    headline: String,
+    value: String,
+    tone: RowTone,
+) = add(FactSpec(icon, headline, value, tone))
+
+/**
+ * A labelled group of facts, drawn as one segmented container.
+ *
+ * The label sits above the group at the same inset the rows use, so the text and
+ * the cards share a left edge — the previous build insetted the cards 16dp further
+ * than the heading, which made the cards look adrift from their own title.
+ */
 @Composable
-private fun ListSection(title: String, content: @Composable () -> Unit) {
-    Column {
+private fun ListGroup(title: String, content: FactCollector.() -> Unit) {
+    // Not remembered: the lambda identity changes on every recomposition, so a
+    // `remember(content)` would never actually hit and would just be a lie in the
+    // code. Collecting is a handful of allocations and several of these lists are
+    // built per frame anyway, so the honest version is also the cheap one.
+    val collector = FactCollector().apply(content)
+    Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = title,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
+            modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 6.dp),
         )
-        content()
+        collector.specs.forEachIndexed { index, spec ->
+            DetailEntry(
+                icon = spec.icon,
+                headline = spec.headline,
+                value = spec.value,
+                tone = spec.tone,
+                corner = segmentCornerFor(index, collector.specs.size),
+            )
+        }
     }
 }
 
 /**
- * One fact: a white card holding a tinted badge, a label, and its value.
+ * One fact: a card holding a tinted badge, a label, and its value on the same line.
  *
- * The value sits on the **same line** as the label, pushed to the trailing edge.
- * These are all short facts — "Daily at 09:00", "On", "local" — and stacking each
- * under its label doubled the height of the sheet for no extra information, since
- * the two never needed to be read separately. It is also how the reference list
- * is built, and how a settings row normally reads.
+ * The value sits in the trailing slot rather than stacked under the label. These
+ * are all short facts — "Daily at 09:00", "On", "local" — and stacking each under
+ * its label doubled the sheet's height for no extra information, since the two
+ * are never read separately. It is also how the reference list and an ordinary
+ * settings row are built.
  *
- * The card is `surfaceContainerLowest`, the brightest surface in the scheme. The
- * sheet behind it is deliberately one step darker, which is what lets the rows
- * read as cards; against the default sheet surface the same colour was invisible
- * (see the sheet's `containerColor` for the contrast figures).
+ * The card is the brighter of the scheme's extreme container roles, chosen by
+ * [cardSurfaceFor] so it stays above the sheet in **both** themes. The sheet
+ * behind it is deliberately one step down, which is what lets the rows read as
+ * cards; against the default sheet surface a near-identical colour was invisible.
+ *
+ * [corner] decides which of the four corners are rounded, so the rows of a group
+ * join into one container instead of floating apart as separate tiles.
  */
 @Composable
 private fun DetailEntry(
@@ -503,6 +527,7 @@ private fun DetailEntry(
     headline: String,
     value: String,
     tone: RowTone,
+    corner: SegmentCorner,
 ) {
     val (badgeColor, badgeContent) = tone.pair()
     val badge = when (tone.badgeShape()) {
@@ -510,13 +535,12 @@ private fun DetailEntry(
         BadgeShape.Flower -> HermesCustomShapes.FlowerBadge
         BadgeShape.Rosette -> HermesCustomShapes.RosetteBadge
     }
+    val shape = segmentShape(corner)
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = cardSurfaceFor(MaterialTheme.colorScheme, MaterialTheme.colorScheme.surfaceContainerHigh),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp),
+        shape = shape,
+        modifier = Modifier.fillMaxWidth(),
     ) {
         ListItem(
             leadingContent = {
@@ -551,7 +575,28 @@ private fun DetailEntry(
                 containerColor = Color.Transparent,
                 headlineColor = MaterialTheme.colorScheme.onSurface,
             ),
+            modifier = Modifier.heightIn(min = 64.dp),
         )
+    }
+}
+
+/**
+ * The rounded corners for a row at one position in a group.
+ *
+ * The outer edge of the group is rounded and the seams between its rows are not,
+ * so the rows read as one container. `extraSmall` rather than zero for the inner
+ * corners: a hairline radius keeps the seam from looking cut off, and it is what
+ * lets the 2dp gap between rows read as a seam rather than as a gutter.
+ */
+@Composable
+private fun segmentShape(corner: SegmentCorner): Shape {
+    val outer = MaterialTheme.shapes.large
+    val inner = MaterialTheme.shapes.extraSmall
+    return when (corner) {
+        SegmentCorner.Single -> outer
+        SegmentCorner.Top -> outer.copy(bottomStart = inner.topStart, bottomEnd = inner.topStart)
+        SegmentCorner.Bottom -> outer.copy(topStart = inner.topStart, topEnd = inner.topStart)
+        SegmentCorner.Middle -> inner
     }
 }
 
@@ -655,11 +700,11 @@ private fun RunningIndicator(elapsed: Double) {
 }
 
 /**
- * The run history, as M3 list items.
+ * The run history, as a segmented group of rows.
  *
- * Each run is one row: the log icon, the filename, the usage strip as supporting
- * text, and a chevron because tapping opens the log. The old version was a plain
- * surface with no affordance that it led anywhere.
+ * Each run is one row: the log icon, the filename, the usage strip, and a chevron
+ * because tapping opens the log. The rows share the fact groups' segmentation, so
+ * the sheet has one list idiom rather than two.
  */
 @Composable
 private fun RunHistory(
@@ -673,7 +718,7 @@ private fun RunHistory(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+                .padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -701,12 +746,16 @@ private fun RunHistory(
                 text = "No runs yet.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
             )
 
             else -> {
-                history.forEach { run ->
-                    RunRow(run = run, onClick = { onOpenRun(run) })
+                history.forEachIndexed { index, run ->
+                    RunRow(
+                        run = run,
+                        onClick = { onOpenRun(run) },
+                        corner = segmentCornerFor(index, history.size),
+                    )
                 }
                 if (history.size < historyTotal) {
                     Box(
@@ -728,15 +777,13 @@ private fun RunHistory(
 }
 
 @Composable
-private fun RunRow(run: CronRunDto, onClick: () -> Unit) {
+private fun RunRow(run: CronRunDto, onClick: () -> Unit, corner: SegmentCorner) {
     val strip = run.usage?.let { formatUsageStrip(it) }.orEmpty()
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = cardSurfaceFor(MaterialTheme.colorScheme, MaterialTheme.colorScheme.surfaceContainerHigh),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp),
+        shape = segmentShape(corner),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         ListItem(
             leadingContent = {
@@ -793,7 +840,9 @@ private fun RunRow(run: CronRunDto, onClick: () -> Unit) {
                 containerColor = Color.Transparent,
                 headlineColor = MaterialTheme.colorScheme.onSurface,
             ),
-            modifier = Modifier.clickable(onClick = onClick),
+            modifier = Modifier
+                .heightIn(min = 64.dp)
+                .clickable(onClick = onClick),
         )
     }
 }
