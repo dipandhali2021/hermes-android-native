@@ -57,7 +57,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -595,18 +594,6 @@ private fun DetailEntry(
  * corners: a hairline radius keeps the seam from looking cut off, and it is what
  * lets the 2dp gap between rows read as a seam rather than as a gutter.
  */
-@Composable
-private fun segmentShape(corner: SegmentCorner): Shape {
-    val outer = MaterialTheme.shapes.large
-    val inner = MaterialTheme.shapes.extraSmall
-    return when (corner) {
-        SegmentCorner.Single -> outer
-        SegmentCorner.Top -> outer.copy(bottomStart = inner.topStart, bottomEnd = inner.topStart)
-        SegmentCorner.Bottom -> outer.copy(topStart = inner.topStart, topEnd = inner.topStart)
-        SegmentCorner.Middle -> inner
-    }
-}
-
 @Composable
 private fun StatusPill(label: String, status: CronStatus) {
     val (container, content) = when (status) {

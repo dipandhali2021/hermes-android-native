@@ -1,10 +1,7 @@
 package com.dipandhali.hermesnative.ui.panels.scheduled
 
 import android.content.Context
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,15 +16,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -37,6 +37,8 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -161,13 +163,24 @@ fun ScheduledJobsScreen(
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            // Everything inside a group sits a hairline apart; the
+                            // blank `spacer` items between sections are what keep the
+                            // groups themselves apart.
+                            verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP),
                         ) {
-                            items(active, key = { it.rowKey() }) { job ->
-                                JobRow(job, menuFor, { m -> menuFor = m }, viewModel, context)
+                            itemsIndexed(active, key = { _, job -> job.rowKey() }) { index, job ->
+                                JobRow(
+                                    job = job,
+                                    corner = segmentCornerFor(index, active.size),
+                                    menuFor = menuFor,
+                                    onMenuFor = { m -> menuFor = m },
+                                    viewModel = viewModel,
+                                    context = context,
+                                )
                             }
 
                             if (paused.isNotEmpty()) {
+                                item(key = "paused-gap") { GroupSpacer() }
                                 item(key = "paused-header") {
                                     PausedHeader(
                                         count = paused.size,
@@ -176,13 +189,21 @@ fun ScheduledJobsScreen(
                                     )
                                 }
                                 if (showPaused) {
-                                    items(paused, key = { it.rowKey() }) { job ->
-                                        JobRow(job, menuFor, { m -> menuFor = m }, viewModel, context)
+                                    itemsIndexed(paused, key = { _, job -> job.rowKey() }) { index, job ->
+                                        JobRow(
+                                            job = job,
+                                            corner = segmentCornerFor(index, paused.size),
+                                            menuFor = menuFor,
+                                            onMenuFor = { m -> menuFor = m },
+                                            viewModel = viewModel,
+                                            context = context,
+                                        )
                                     }
                                 }
                             }
 
                             if (state.otherProfileCount > 0 || state.allProfiles) {
+                                item(key = "profiles-gap") { GroupSpacer() }
                                 item(key = "profiles-toggle") {
                                     OtherProfilesToggle(
                                         shown = state.allProfiles,
@@ -245,6 +266,7 @@ fun ScheduledJobsScreen(
 @Composable
 private fun JobRow(
     job: CronJobDto,
+    corner: SegmentCorner,
     menuFor: String?,
     onMenuFor: (String?) -> Unit,
     viewModel: ScheduledJobsViewModel,
@@ -252,6 +274,7 @@ private fun JobRow(
 ) {
     ScheduledJobCard(
         job = job,
+        corner = corner,
         menuOpen = menuFor != null && menuFor == job.id,
         onMenuOpenChange = { open -> onMenuFor(if (open) job.id else null) },
         onOpen = {
@@ -275,6 +298,12 @@ private fun JobRow(
             copyToClipboard(context, job.diagnosticsJson(), "Diagnostics copied")
         },
     )
+}
+
+/** The blank space that separates one group of rows from the next. */
+@Composable
+private fun GroupSpacer() {
+    Spacer(Modifier.height(12.dp))
 }
 
 /** The collapsed section header that keeps paused jobs out of the way. */
@@ -346,6 +375,7 @@ private fun OtherProfilesToggle(shown: Boolean, count: Int, onToggle: () -> Unit
 @Composable
 private fun ScheduledJobCard(
     job: CronJobDto,
+    corner: SegmentCorner,
     menuOpen: Boolean,
     onMenuOpenChange: (Boolean) -> Unit,
     onOpen: () -> Unit,
@@ -359,25 +389,29 @@ private fun ScheduledJobCard(
 ) {
     val status = cronStatusOf(job)
     val resumable = job.canResume()
+    val live = job.isLive()
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.large,
+        shape = segmentShape(corner),
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp),
+            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            StatusDot(status)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = job.label,
                     style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    // Two lines rather than an ellipsis. A job's name is how you
+                    // tell it apart from the others, and "weather in Kitakyushu
+                    // weekday…" hides exactly the distinguishing half. The row
+                    // grows to fit instead of cutting the name off.
+                    maxLines = 2,
+                    overflow = TextOverflow.Clip,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -413,16 +447,16 @@ private fun ScheduledJobCard(
                 }
             }
 
-            // A quick run/pause from the row, plus the full menu. Read-only rows
-            // expose neither — the server would reject the write anyway.
+            // The alert marker stays outside the switch on purpose: the switch
+            // answers "running or not", and a broken job can be running, so its
+            // problem needs a mark the switch position cannot carry.
+            if (job.hasAlert()) {
+                AlertBadge(status) { onOpen() }
+            }
+
             if (!job.readOnly) {
-                IconButton(onClick = onToggleRunning) {
-                    Icon(
-                        imageVector = if (resumable) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = if (resumable) "Resume" else "Pause",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                LiveSwitch(live = live, onToggle = onToggleRunning)
+
                 Box {
                     IconButton(onClick = { onMenuOpenChange(true) }) {
                         Icon(
@@ -439,13 +473,108 @@ private fun ScheduledJobCard(
                             onToggleRunning,
                         )
                         JobMenuItem("Edit", Icons.Rounded.Edit, onEdit)
-                        JobMenuItem("Duplicate", Icons.Rounded.CalendarMonth, onDuplicate)
-                        JobMenuItem("Copy ID", Icons.Rounded.CalendarMonth, onCopyId)
-                        JobMenuItem("Copy diagnostics", Icons.Rounded.CalendarMonth, onCopyDiagnostics)
+                        JobMenuItem("Duplicate", Icons.Rounded.ContentCopy, onDuplicate)
+                        JobMenuItem("Copy ID", Icons.Rounded.Tag, onCopyId)
+                        JobMenuItem("Copy diagnostics", Icons.Rounded.Description, onCopyDiagnostics)
                         JobMenuItem("Delete", Icons.Rounded.Delete, onDelete, destructive = true)
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The running-state control: an icon-only switch, play for live and pause for
+ * paused.
+ *
+ * It replaces a bare play/pause icon button and the status dot that sat beside the
+ * job name. Those were two marks for two halves of one idea, and the dot in
+ * particular said nothing at a glance — a blue-grey speck does not read as "this
+ * is running". A switch is a control you can act on *and* read: the track's colour
+ * and the thumb's side carry the state, and the icon on the thumb names it, which
+ * is what the user asked for over text labels.
+ *
+ * The thumb's colour is the state's `on-` partner rather than a fixed white, so it
+ * stays legible on both the on- and off-track in either scheme.
+ */
+@Composable
+private fun LiveSwitch(live: Boolean, onToggle: () -> Unit) {
+    val container = if (live) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    }
+    val onContainer = if (live) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        color = container,
+        contentColor = onContainer,
+        shape = CircleShape,
+        onClick = onToggle,
+        modifier = Modifier.size(width = 52.dp, height = 32.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            // The thumb slides to the side it is on, so the switch reads as a
+            // switch and not as a button that happens to have an icon.
+            horizontalArrangement = if (live) Arrangement.End else Arrangement.Start,
+        ) {
+            Surface(
+                color = onContainer,
+                contentColor = container,
+                shape = CircleShape,
+                modifier = Modifier.size(24.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (live) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                        contentDescription = if (live) "Live — tap to pause" else "Paused — tap to resume",
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The error/attention marker, as a small badge in the danger colour.
+ *
+ * A distinct icon rather than the coloured dot it replaces: a dot needs its colour
+ * to be decoded and its colour was the only information in it, so on a monochrome
+ * or low-vision reading there was nothing left. A triangle-with-bang says "this
+ * needs you" on its own, and the container gives the colour somewhere to live.
+ */
+@Composable
+private fun AlertBadge(status: CronStatus, onClick: () -> Unit) {
+    val container = if (status == CronStatus.ERROR) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.tertiaryContainer
+    }
+    val content = if (status == CronStatus.ERROR) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    }
+    Surface(
+        color = container,
+        contentColor = content,
+        shape = CircleShape,
+        onClick = onClick,
+        modifier = Modifier.size(32.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = status.label(),
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -477,23 +606,6 @@ private fun JobMenuItem(
             )
         },
         onClick = onClick,
-    )
-}
-
-/** The status colour, from theme roles only — no job status gets its own hex. */
-@Composable
-private fun StatusDot(status: CronStatus) {
-    val target = when (status) {
-        CronStatus.ACTIVE -> MaterialTheme.colorScheme.primary
-        CronStatus.PAUSED, CronStatus.OFF -> MaterialTheme.colorScheme.outline
-        CronStatus.ERROR -> MaterialTheme.colorScheme.error
-        CronStatus.NEEDS_ATTENTION, CronStatus.SCHEDULE_ERROR -> MaterialTheme.colorScheme.tertiary
-    }
-    val color by animateColorAsState(target, HermesMotion.effects(), label = "status-dot")
-    Box(
-        Modifier
-            .size(10.dp)
-            .background(color, CircleShape),
     )
 }
 

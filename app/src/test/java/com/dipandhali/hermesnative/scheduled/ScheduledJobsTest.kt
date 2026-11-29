@@ -17,6 +17,8 @@ import com.dipandhali.hermesnative.ui.panels.scheduled.cronStatusOf
 import com.dipandhali.hermesnative.ui.panels.scheduled.expression
 import com.dipandhali.hermesnative.ui.panels.scheduled.formatCost
 import com.dipandhali.hermesnative.ui.panels.scheduled.formatTokenCount
+import com.dipandhali.hermesnative.ui.panels.scheduled.hasAlert
+import com.dipandhali.hermesnative.ui.panels.scheduled.isLive
 import com.dipandhali.hermesnative.ui.panels.scheduled.isResumable
 import com.dipandhali.hermesnative.ui.panels.scheduled.label
 import com.dipandhali.hermesnative.ui.panels.scheduled.pairIn
@@ -220,6 +222,117 @@ class CronStatusTest {
         assertTrue(CronJobDto(enabled = false).canResume())
         assertFalse(CronJobDto().canResume())
         assertFalse(CronJobDto(lastStatus = "error").canResume())
+    }
+
+    @Test
+    fun `only paused and off read as not live`() {
+        // The row's switch is on for anything that will actually run. Error and
+        // attention states are still live — a job that is failing is still
+        // scheduled — which is exactly why they needed their own badge rather
+        // than being folded into the switch position.
+        assertTrue(CronJobDto().isLive())
+        assertTrue(CronJobDto(lastStatus = "error").isLive())
+        assertTrue(CronJobDto().isLive(needsAttention = true))
+        assertFalse(CronJobDto(state = "paused").isLive())
+        assertFalse(CronJobDto(enabled = false).isLive())
+    }
+
+    @Test
+    fun `a paused job is not an alert, and an errored one is`() {
+        // Pausing is a choice, not a fault; only error and the two attention
+        // states earn the danger badge beside the switch.
+        assertTrue(CronJobDto(lastStatus = "error").hasAlert())
+        assertTrue(CronJobDto().hasAlert(needsAttention = true))
+        assertTrue(CronJobDto().hasAlert(scheduleError = true))
+        assertFalse(CronJobDto().hasAlert())
+        assertFalse(CronJobDto(state = "paused").hasAlert())
+        assertFalse(CronJobDto(enabled = false).hasAlert())
+    }
+
+    @Test
+    fun `attention states are both live and alerted`() {
+        // The case the split exists for: the switch is on *and* the badge shows,
+        // which a single status dot could not express.
+        val job = CronJobDto()
+        assertTrue(job.isLive(needsAttention = true))
+        assertTrue(job.hasAlert(needsAttention = true))
+    }
+}
+
+/**
+ * The live switch and the alert badge are the row's two pieces of state, and both
+ * are drawn entirely from theme roles. The pairs are pinned here because a switch
+ * whose thumb disappears into its track — or a badge icon that vanishes into its
+ * container — looks like a rendering bug and is invisible to every other test.
+ */
+class LiveSwitchToneTest {
+
+    private fun luminance(color: Color): Double {
+        fun channel(v: Float): Double {
+            val c = v.toDouble()
+            return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(color.red) +
+            0.7152 * channel(color.green) +
+            0.0722 * channel(color.blue)
+    }
+
+    private fun contrast(a: Color, b: Color): Double {
+        val la = luminance(a)
+        val lb = luminance(b)
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
+    @Test
+    fun `the switch icon is legible on its thumb in both states and schemes`() {
+        listOf(false to "light", true to "dark").forEach { (dark, mode) ->
+            val scheme = hermesFallbackScheme(dark = dark)
+            // Live: icon is the track colour on an onPrimary thumb.
+            // Paused: icon is the track colour on an onSurfaceVariant thumb.
+            listOf(
+                "live icon" to (scheme.primary to scheme.onPrimary),
+                "paused icon" to (scheme.surfaceContainerHighest to scheme.onSurfaceVariant),
+            ).forEach { (label, pair) ->
+                val ratio = contrast(pair.first, pair.second)
+                // 3:1 is the non-text floor; an icon is a glyph, not body copy.
+                assertTrue(
+                    "$mode $label was ${"%.2f".format(ratio)}:1, needs >= 3:1",
+                    ratio >= 3.0,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `the live and paused tracks are different enough to tell apart`() {
+        // If the two track colours converged, the switch would only differ by
+        // thumb position — and the whole point of colouring it is that it reads
+        // at a glance without studying the thumb.
+        listOf(false to "light", true to "dark").forEach { (dark, mode) ->
+            val scheme = hermesFallbackScheme(dark = dark)
+            val ratio = contrast(scheme.primary, scheme.surfaceContainerHighest)
+            assertTrue(
+                "$mode live and paused tracks were ${"%.2f".format(ratio)}:1 apart",
+                ratio > 1.3,
+            )
+        }
+    }
+
+    @Test
+    fun `the alert badge icon is legible on its container in both schemes`() {
+        listOf(false to "light", true to "dark").forEach { (dark, mode) ->
+            val scheme = hermesFallbackScheme(dark = dark)
+            listOf(
+                "error" to (scheme.onErrorContainer to scheme.errorContainer),
+                "attention" to (scheme.onTertiaryContainer to scheme.tertiaryContainer),
+            ).forEach { (label, pair) ->
+                val ratio = contrast(pair.first, pair.second)
+                assertTrue(
+                    "$mode $label badge was ${"%.2f".format(ratio)}:1, needs >= 3:1",
+                    ratio >= 3.0,
+                )
+            }
+        }
     }
 }
 

@@ -357,3 +357,27 @@ fun segmentCornerFor(index: Int, count: Int): SegmentCorner = when {
     index == count - 1 -> SegmentCorner.Bottom
     else -> SegmentCorner.Middle
 }
+
+/**
+ * Whether a job is currently running, which is what the row's toggle controls.
+ *
+ * Takes the same diagnostic flags as [cronStatusOf] so the switch and the screen
+ * can never resolve the job's state differently — the row passes the flags it has,
+ * and the two answers come from one lookup.
+ */
+fun CronJobDto.isLive(needsAttention: Boolean = false, scheduleError: Boolean = false): Boolean =
+    cronStatusOf(this, needsAttention, scheduleError) !in setOf(CronStatus.PAUSED, CronStatus.OFF)
+
+/**
+ * Whether a job's state warrants an alert badge beside its toggle.
+ *
+ * The toggle answers one question — running or not — and a job can be running
+ * *and* broken, which the old status dot conflated by painting a single colour.
+ * Splitting them means `ERROR` and the two attention states keep an explicit
+ * marker instead of hiding inside a switch position that looks fine.
+ */
+fun CronJobDto.hasAlert(needsAttention: Boolean = false, scheduleError: Boolean = false): Boolean =
+    when (cronStatusOf(this, needsAttention, scheduleError)) {
+        CronStatus.ERROR, CronStatus.NEEDS_ATTENTION, CronStatus.SCHEDULE_ERROR -> true
+        else -> false
+    }
