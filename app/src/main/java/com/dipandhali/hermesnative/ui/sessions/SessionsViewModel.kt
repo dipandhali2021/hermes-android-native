@@ -92,7 +92,25 @@ class SessionsViewModel @Inject constructor(
         }
     }
 
-    fun onSearchChange(query: String) = _state.update { it.copy(query = query) }
+    fun onSearchChange(query: String) = _state.update { current ->
+        // Search always spans both buckets. When a non-blank query matches only
+        // one of them, switch to it so the matches are on screen instead of
+        // hidden behind the tab the user happened to be on.
+        val next = current.copy(query = query)
+        if (query.isBlank()) return@update next
+        val chats = next.visibleChats.isNotEmpty()
+        val cli = next.visibleCli.isNotEmpty()
+        val filter = when {
+            cli && !chats -> SessionListFilter.CLI
+            chats && !cli -> SessionListFilter.CHATS
+            else -> current.sessionFilter
+        }
+        next.copy(sessionFilter = filter)
+    }
+
+    fun setSessionFilter(filter: SessionListFilter) = _state.update {
+        it.copy(sessionFilter = filter)
+    }
 
     // ---------- Saved prompts (composer chat tools) ----------
     //
@@ -973,6 +991,8 @@ data class SessionsUiState(
     val sessions: List<SessionRow> = emptyList(),
     val query: String = "",
     val isLoading: Boolean = false,
+    /** Which bucket the All Sessions screen shows; Home uses its own switch. */
+    val sessionFilter: SessionListFilter = SessionListFilter.ALL,
     /** True while the home composer is creating a session before navigating. */
     val isStartingChat: Boolean = false,
     val error: String? = null,
@@ -988,12 +1008,44 @@ data class SessionsUiState(
 ) {
     // Derived, not stored, so the list and the filter cannot disagree.
     val visible: List<SessionRow>
-        get() = if (query.isBlank()) {
-            sessions.filterNot { it.archived }
-        } else {
-            sessions.filterNot { it.archived }.filter {
-                it.label.contains(query, ignoreCase = true) ||
-                    it.workspace?.contains(query, ignoreCase = true) == true
-            }
+        get() = sessions.filterByQuery(query, sessionFilter)
+
+    val visibleChats: List<SessionRow> get() = sessions.filterByQuery(query, SessionListFilter.CHATS)
+
+    val visibleCli: List<SessionRow> get() = sessions.filterByQuery(query, SessionListFilter.CLI)
+
+    /** True when a non-blank query has matches in a bucket other than the shown one. */
+    val searchSpansBoth: Boolean
+        get() = query.isNotBlank() && when (sessionFilter) {
+            SessionListFilter.ALL -> false
+            SessionListFilter.CHATS -> visibleCli.isNotEmpty()
+            SessionListFilter.CLI -> visibleChats.isNotEmpty()
         }
+}
+
+/** Which bucket the All Sessions screen is showing. */
+enum class SessionListFilter { ALL, CHATS, CLI }
+
+/**
+ * Rows matching [query], newest semantics unchanged. A blank query respects
+ * [filter]; a non-blank query always spans every bucket so search never hides a
+ * match behind the selected tab. Archived rows never surface.
+ */
+fun List<SessionRow>.filterByQuery(
+    query: String,
+    filter: SessionListFilter,
+): List<SessionRow> {
+    val live = filterNot { it.archived }
+    val q = query.trim()
+    if (q.isEmpty()) {
+        return when (filter) {
+            SessionListFilter.ALL -> live
+            SessionListFilter.CHATS -> live.filter { it.source() == SessionSource.CHAT }
+            SessionListFilter.CLI -> live.filter { it.source() == SessionSource.CLI }
+        }
+    }
+    return live.filter {
+        it.label.contains(q, ignoreCase = true) ||
+            it.workspace?.contains(q, ignoreCase = true) == true
+    }
 }

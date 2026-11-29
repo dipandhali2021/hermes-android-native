@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -36,6 +37,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -126,6 +130,50 @@ fun SessionsListScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+
+                // All / Chats / CLI. Search ignores this and spans both buckets;
+                // this only decides which bucket a blank query shows.
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    SessionListFilter.entries.forEachIndexed { index, option ->
+                        SegmentedButton(
+                            selected = state.sessionFilter == option,
+                            onClick = { viewModel.setSessionFilter(option) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = SessionListFilter.entries.size,
+                            ),
+                            icon = {
+                                SegmentedButtonDefaults.Icon(active = state.sessionFilter == option)
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = when (option) {
+                                    SessionListFilter.ALL -> "All"
+                                    SessionListFilter.CHATS -> "Chats"
+                                    SessionListFilter.CLI -> "CLI"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                // The query matched the bucket the user is not looking at.
+                if (state.searchSpansBoth) {
+                    Text(
+                        text = "More results in " +
+                            if (state.sessionFilter == SessionListFilter.CLI) "Chats" else "CLI",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                }
 
                 when {
                     state.isLoading -> Box(
@@ -260,6 +308,15 @@ private fun SessionCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    // A CLI session is worth flagging against a chat-heavy list.
+                    if (row.source() == SessionSource.CLI) {
+                        Icon(
+                            imageVector = Icons.Rounded.Terminal,
+                            contentDescription = "CLI session",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -289,6 +346,10 @@ private fun SessionCard(
                 }
             }
 
+            // A read-only session (subagent / imported agent) opens but cannot be
+            // renamed, archived or deleted; the menu is withheld rather than
+            // shown with dead items.
+            if (!row.isReadOnly) {
             Box {
                 IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
                     Icon(
@@ -329,6 +390,7 @@ private fun SessionCard(
                         },
                     )
                 }
+            }
             }
         }
     }
