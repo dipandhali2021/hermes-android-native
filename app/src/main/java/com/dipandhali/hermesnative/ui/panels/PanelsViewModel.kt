@@ -52,6 +52,9 @@ class PanelsViewModel @Inject constructor(
 
         viewModelScope.launch {
             when (kind) {
+                // Kanban is routed to its own board, not this loader.
+                PanelKind.KANBAN -> _state.update { it.copy(isLoading = false) }
+
                 PanelKind.SKILLS -> repository.skills().fold(
                     onSuccess = { list ->
                         _state.update {
