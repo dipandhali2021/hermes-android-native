@@ -178,6 +178,7 @@ fun HomeScreen(
     )
     val snackbar = remember { SnackbarHostState() }
     var menuOpen by remember { mutableStateOf(false) }
+    var pinnedEditing by remember { mutableStateOf(false) }
     var composerReset by remember { mutableStateOf(0) }
 
     val context = LocalContext.current
@@ -212,6 +213,10 @@ fun HomeScreen(
         onDispose { viewModel.cancelVoiceRecording() }
     }
 
+    // Back leaves the pinned-chip edit mode first, then the FAB menu. The pins
+    // outlive a screen rotation, so an editing row must too; this state is
+    // deliberately not `rememberSaveable` because the chips rebuild on return.
+    BackHandler(enabled = pinnedEditing) { pinnedEditing = false }
     BackHandler(enabled = menuOpen) { menuOpen = false }
 
     LaunchedEffect(Unit) { viewModel.refresh() }
@@ -406,6 +411,8 @@ fun HomeScreen(
                 pinned = pinned,
                 expanded = menuOpen,
                 onExpandedChange = { menuOpen = it },
+                editing = pinnedEditing,
+                onEditingChange = { pinnedEditing = it },
                 onTogglePin = { kind ->
                     menuOpen = false
                     pinnedViewModel.toggle(kind)
