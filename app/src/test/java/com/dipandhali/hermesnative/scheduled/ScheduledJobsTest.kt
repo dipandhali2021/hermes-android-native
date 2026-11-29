@@ -8,6 +8,7 @@ import com.dipandhali.hermesnative.ui.panels.scheduled.ScheduleKind
 import com.dipandhali.hermesnative.ui.panels.scheduled.SchedulePreset
 import com.dipandhali.hermesnative.ui.panels.scheduled.SchedulePresets
 import com.dipandhali.hermesnative.ui.panels.scheduled.ScheduleValues
+import com.dipandhali.hermesnative.ui.panels.scheduled.SEGMENT_GAP
 import com.dipandhali.hermesnative.ui.panels.scheduled.SegmentCorner
 import com.dipandhali.hermesnative.ui.panels.scheduled.badgeShape
 import com.dipandhali.hermesnative.ui.panels.scheduled.canResume
@@ -463,6 +464,18 @@ class SegmentCornerTest {
     fun `a two-row group is a top and a bottom, never a middle`() {
         assertEquals(SegmentCorner.Top, segmentCornerFor(index = 0, count = 2))
         assertEquals(SegmentCorner.Bottom, segmentCornerFor(index = 1, count = 2))
+    }
+
+    @Test
+    fun `the group gap is a seam, not a gutter`() {
+        // Flush rows fused into one slab with no visible seams (the bug the user
+        // hit); a big gap splits the group back into separate cards, which is what
+        // the segmentation exists to avoid. It has to stay small and non-zero.
+        assertTrue("the group gap must not be zero", SEGMENT_GAP.value > 0f)
+        assertTrue(
+            "a ${SEGMENT_GAP.value}dp gap is large enough to break the group apart",
+            SEGMENT_GAP.value <= 4f,
+        )
     }
 
     @Test

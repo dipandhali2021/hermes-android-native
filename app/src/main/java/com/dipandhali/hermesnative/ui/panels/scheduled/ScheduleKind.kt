@@ -2,6 +2,7 @@ package com.dipandhali.hermesnative.ui.panels.scheduled
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import com.dipandhali.hermesnative.core.model.CronJobDto
 import com.dipandhali.hermesnative.ui.theme.HermesCustomShapes.BadgeShape
 
@@ -329,6 +330,17 @@ fun cardSurfaceFor(scheme: ColorScheme, sheetSurface: Color): Color {
 
 /** The shape a row takes at [index] of a group of [count] rows. */
 enum class SegmentCorner { Top, Middle, Single, Bottom }
+
+/**
+ * The gap between two rows of the same group.
+ *
+ * Deliberately below the sheet's other spacing steps: a full 8dp or 12dp would
+ * separate the rows into individual cards again, which is what the segmentation
+ * exists to avoid. At 2dp the tint still reads as one container while each row
+ * keeps a visible edge — flush rows fuse into a single slab with nothing to show
+ * where one fact ended, which is what this gap was added to fix.
+ */
+val SEGMENT_GAP = 2.dp
 
 /**
  * Where a row sits in its group, which decides how its corners are rounded.

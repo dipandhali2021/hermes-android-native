@@ -485,12 +485,18 @@ private fun ListGroup(title: String, content: FactCollector.() -> Unit) {
     // code. Collecting is a handful of allocations and several of these lists are
     // built per frame anyway, so the honest version is also the cheap one.
     val collector = FactCollector().apply(content)
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        // A hairline between rows, not a gutter. Tight enough that the group still
+        // reads as one container, wide enough that the seams are visible — flush
+        // rows fused into a single slab with nothing to show where one fact ended.
+        verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP),
+    ) {
         Text(
             text = title,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 12.dp),
         )
         collector.specs.forEachIndexed { index, spec ->
             DetailEntry(
@@ -503,6 +509,7 @@ private fun ListGroup(title: String, content: FactCollector.() -> Unit) {
         }
     }
 }
+
 
 /**
  * One fact: a card holding a tinted badge, a label, and its value on the same line.
@@ -750,12 +757,14 @@ private fun RunHistory(
             )
 
             else -> {
-                history.forEachIndexed { index, run ->
-                    RunRow(
-                        run = run,
-                        onClick = { onOpenRun(run) },
-                        corner = segmentCornerFor(index, history.size),
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP)) {
+                    history.forEachIndexed { index, run ->
+                        RunRow(
+                            run = run,
+                            onClick = { onOpenRun(run) },
+                            corner = segmentCornerFor(index, history.size),
+                        )
+                    }
                 }
                 if (history.size < historyTotal) {
                     Box(
