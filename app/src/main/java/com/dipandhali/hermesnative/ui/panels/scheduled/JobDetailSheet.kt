@@ -17,15 +17,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Article
+import androidx.compose.material.icons.rounded.AvTimer
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.EventRepeat
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.rounded.Note
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -49,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -326,12 +335,26 @@ private fun JobActions(
 }
 
 /**
- * The job's facts, grouped by subject and rendered as M3 list items.
+ * The container/content pair a tone resolves to in the active scheme.
+ *
+ * Delegates to [pairIn] so the mapping the UI renders is the exact one
+ * `ScheduledJobsTest` checks for contrast — there is no second copy to drift.
+ */
+@Composable
+private fun RowTone.pair(): Pair<Color, Color> = pairIn(MaterialTheme.colorScheme)
+
+/**
+ * The job's facts, grouped by subject and rendered as tinted M3 list items.
  *
  * Three short sections ("Schedule", "Delivery", "Notifications") read far faster
  * than one twelve-row table: the eye can stop at the group it wants instead of
  * scanning every row. Rows that would only restate a fact already shown above —
  * the expression, the enabled flag — are simply absent.
+ *
+ * Every row carries its own container colour and its own icon. Both are doing
+ * work: the tint makes each fact a distinct object instead of a line in a wall,
+ * and a unique icon means the leading glyph identifies the row rather than
+ * merely decorating a family of them (three identical clocks said nothing).
  */
 @Composable
 private fun DetailFacts(job: CronJobDto) {
@@ -342,6 +365,8 @@ private fun DetailFacts(job: CronJobDto) {
             else -> "${r.completed} of ${r.times} runs used"
         }
     }
+    val modelLine = job.model?.takeIf { it.isNotBlank() }
+        ?.let { model -> listOfNotNull(job.provider?.takeIf { it.isNotBlank() }, model).joinToString(" · ") }
 
     Column {
         ListSection("Schedule") {
@@ -349,59 +374,84 @@ private fun DetailFacts(job: CronJobDto) {
                 icon = Icons.Rounded.Schedule,
                 headline = "Schedule",
                 supporting = job.scheduleText,
+                tone = RowTone.PRIMARY,
             )
             job.nextRunAt?.takeIf { it.isNotBlank() }?.let {
-                DetailEntry(icon = Icons.Rounded.History, headline = "Next run", supporting = it.shortStamp())
+                DetailEntry(
+                    icon = Icons.Rounded.AvTimer,
+                    headline = "Next run",
+                    supporting = it.shortStamp(),
+                    tone = RowTone.SECONDARY,
+                )
             }
             job.lastRunAt?.takeIf { it.isNotBlank() }?.let {
-                DetailEntry(icon = Icons.Rounded.History, headline = "Last run", supporting = it.shortStamp())
+                DetailEntry(
+                    icon = Icons.Rounded.Update,
+                    headline = "Last run",
+                    supporting = it.shortStamp(),
+                    tone = RowTone.TERTIARY,
+                )
             }
             repeat?.let {
-                DetailEntry(icon = Icons.Rounded.History, headline = "Repeat", supporting = it)
+                DetailEntry(
+                    icon = Icons.Rounded.EventRepeat,
+                    headline = "Repeat",
+                    supporting = it,
+                    tone = RowTone.NEUTRAL,
+                )
             }
             job.schedule?.runAt?.takeIf { it.isNotBlank() }?.let {
-                DetailEntry(icon = Icons.Rounded.Schedule, headline = "Runs at", supporting = it)
+                DetailEntry(
+                    icon = Icons.Rounded.Bolt,
+                    headline = "Runs at",
+                    supporting = it,
+                    tone = RowTone.PRIMARY,
+                )
             }
         }
 
         ListSection("Delivery") {
             DetailEntry(
-                icon = Icons.Rounded.PlayArrow,
+                icon = Icons.Rounded.NearMe,
                 headline = "Deliver to",
                 supporting = job.deliver?.takeIf { it.isNotBlank() } ?: "local",
+                tone = RowTone.SECONDARY,
             )
             DetailEntry(
-                icon = Icons.Rounded.Article,
+                icon = Icons.Rounded.Person,
                 headline = "Profile",
                 supporting = job.ownerProfile ?: "Server default",
+                tone = RowTone.TERTIARY,
             )
-            val modelLine = job.model?.takeIf { it.isNotBlank() }
-                ?.let { model -> listOfNotNull(job.provider?.takeIf { it.isNotBlank() }, model).joinToString(" · ") }
             if (job.isScriptJob) {
                 DetailEntry(
-                    icon = Icons.Rounded.Article,
+                    icon = Icons.Rounded.Terminal,
                     headline = "Mode",
                     supporting = "Script (no agent)",
+                    tone = RowTone.NEUTRAL,
                 )
             } else {
                 DetailEntry(
-                    icon = Icons.Rounded.Article,
+                    icon = Icons.Rounded.Memory,
                     headline = "Model",
                     supporting = modelLine ?: "Profile default",
+                    tone = RowTone.NEUTRAL,
                 )
             }
         }
 
         ListSection("Notifications") {
             DetailEntry(
-                icon = Icons.Rounded.Notifications,
+                icon = Icons.Rounded.NotificationsActive,
                 headline = "Completion toasts",
                 supporting = if (job.toastNotifications) "On" else "Off",
+                tone = RowTone.SECONDARY,
             )
             DetailEntry(
-                icon = Icons.Rounded.Notifications,
+                icon = Icons.Rounded.Badge,
                 headline = "Tasks badge",
                 supporting = if (job.badgeNotifications) "On" else "Off",
+                tone = RowTone.TERTIARY,
             )
         }
     }
@@ -421,31 +471,60 @@ private fun ListSection(title: String, content: @Composable () -> Unit) {
     }
 }
 
-/** One fact, as an M3 [ListItem]: leading icon, headline, value as supporting text. */
+/**
+ * One fact, as a tinted M3 [ListItem].
+ *
+ * The container colour comes from [tone], and the icon and both text lines are
+ * drawn in that tone's matching `on-` colour, so the row is a single coherent
+ * object rather than a tint behind default-coloured text (which is how a
+ * coloured list ends up looking accidental). The surface is inset from the sheet
+ * edge and the rows are separated by a gap, so the tint reads as a card and not
+ * as a full-bleed stripe.
+ */
 @Composable
-private fun DetailEntry(icon: ImageVector, headline: String, supporting: String) {
-    ListItem(
-        leadingContent = {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        },
-        headlineContent = {
-            Text(headline, style = MaterialTheme.typography.bodyMedium)
-        },
-        supportingContent = {
-            Text(
-                text = supporting.ifBlank { "—" },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = Modifier.padding(vertical = 2.dp),
-    )
+private fun DetailEntry(
+    icon: ImageVector,
+    headline: String,
+    supporting: String,
+    tone: RowTone,
+) {
+    val (container, content) = tone.pair()
+    Surface(
+        color = container,
+        contentColor = content,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 3.dp),
+    ) {
+        ListItem(
+            leadingContent = {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = content,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
+            headlineContent = {
+                Text(headline, style = MaterialTheme.typography.titleSmall)
+            },
+            supportingContent = {
+                Text(
+                    text = supporting.ifBlank { "—" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            colors = ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                headlineColor = content,
+                supportingColor = content.copy(alpha = ROW_SUPPORTING_ALPHA),
+                leadingIconColor = content,
+            ),
+        )
+    }
 }
 
 @Composable
@@ -623,47 +702,61 @@ private fun RunHistory(
 @Composable
 private fun RunRow(run: CronRunDto, onClick: () -> Unit) {
     val strip = run.usage?.let { formatUsageStrip(it) }.orEmpty()
-    ListItem(
-        leadingContent = {
-            Icon(
-                imageVector = Icons.Rounded.Article,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        },
-        headlineContent = {
-            Text(
-                text = run.filename.orEmpty(),
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        supportingContent = if (strip.isNotBlank()) {
-            {
-                Text(
-                    text = strip,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            null
-        },
-        trailingContent = {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    val container = MaterialTheme.colorScheme.surfaceContainerHigh
+    val content = MaterialTheme.colorScheme.onSurface
+    Surface(
+        color = container,
+        contentColor = content,
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier
-            .padding(vertical = 2.dp)
-            .clickable(onClick = onClick),
-    )
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 3.dp),
+    ) {
+        ListItem(
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Rounded.Note,
+                    contentDescription = null,
+                    tint = content,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
+            headlineContent = {
+                Text(
+                    text = run.filename.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            supportingContent = if (strip.isNotBlank()) {
+                {
+                    Text(
+                        text = strip,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = content.copy(alpha = ROW_SUPPORTING_ALPHA),
+                    )
+                }
+            } else {
+                null
+            },
+            trailingContent = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = content,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
+            colors = ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                headlineColor = content,
+                leadingIconColor = content,
+                trailingIconColor = content,
+            ),
+            modifier = Modifier.clickable(onClick = onClick),
+        )
+    }
 }
 
 @Composable

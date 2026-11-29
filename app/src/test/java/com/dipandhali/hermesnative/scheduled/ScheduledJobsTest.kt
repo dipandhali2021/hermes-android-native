@@ -1,8 +1,13 @@
 package com.dipandhali.hermesnative.scheduled
 
+import androidx.compose.ui.graphics.Color
 import com.dipandhali.hermesnative.core.model.CronJobDto
 import com.dipandhali.hermesnative.ui.panels.scheduled.CronStatus
+import com.dipandhali.hermesnative.ui.panels.scheduled.ROW_SUPPORTING_ALPHA
+import com.dipandhali.hermesnative.ui.panels.scheduled.RowTone
 import com.dipandhali.hermesnative.ui.panels.scheduled.ScheduleKind
+import com.dipandhali.hermesnative.ui.panels.scheduled.pairIn
+import com.dipandhali.hermesnative.ui.theme.hermesFallbackScheme
 import com.dipandhali.hermesnative.ui.panels.scheduled.SchedulePreset
 import com.dipandhali.hermesnative.ui.panels.scheduled.SchedulePresets
 import com.dipandhali.hermesnative.ui.panels.scheduled.ScheduleValues
@@ -323,5 +328,94 @@ class SkillsFieldTest {
     fun `the skill list is editable on create and locked on edit`() {
         assertTrue(skillsEditable(isEditing = false))
         assertFalse(skillsEditable(isEditing = true))
+    }
+}
+
+/**
+ * The detail sheet tints each fact row with a container role and dims the second
+ * line to set it apart from the headline. Both choices can quietly break
+ * readability, so both are pinned here.
+ *
+ * The dimmed pair is the one that really needs a test: container pairs clear AA
+ * at full opacity by construction, but `on-` colours dimmed *toward* a dark
+ * container in dark mode lose contrast fast. At the 0.8 that looked fine in
+ * light mode, dark secondary fell to 4.12:1 — under the 4.5:1 body-text floor
+ * and invisible to `ColorContrastTest`, which only checks full-opacity pairs.
+ */
+class DetailRowToneTest {
+
+    private fun luminance(color: Color): Double {
+        fun channel(v: Float): Double {
+            val c = v.toDouble()
+            return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(color.red) +
+            0.7152 * channel(color.green) +
+            0.0722 * channel(color.blue)
+    }
+
+    private fun contrast(a: Color, b: Color): Double {
+        val la = luminance(a)
+        val lb = luminance(b)
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
+    /** Composite a translucent foreground over an opaque background, as Canvas does. */
+    private fun dim(
+        fg: Color,
+        bg: Color,
+        alpha: Float,
+    ) = Color(
+        red = fg.red * alpha + bg.red * (1 - alpha),
+        green = fg.green * alpha + bg.green * (1 - alpha),
+        blue = fg.blue * alpha + bg.blue * (1 - alpha),
+        alpha = 1f,
+    )
+
+    @Test
+    fun `every tone is readable at full opacity in both schemes`() {
+        listOf(false to "light", true to "dark").forEach { (dark, mode) ->
+            val scheme = hermesFallbackScheme(dark = dark)
+            RowTone.entries.forEach { tone ->
+                val (container, content) = tone.pairIn(scheme)
+                val ratio = contrast(content, container)
+                assertTrue(
+                    "$mode $tone headline contrast was ${"%.2f".format(ratio)}:1, needs >= 4.5:1",
+                    ratio >= 4.5,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `the dimmed supporting line still clears AA in both schemes`() {
+        listOf(false to "light", true to "dark").forEach { (dark, mode) ->
+            val scheme = hermesFallbackScheme(dark = dark)
+            RowTone.entries.forEach { tone ->
+                val (container, content) = tone.pairIn(scheme)
+                val ratio = contrast(dim(content, container, ROW_SUPPORTING_ALPHA), container)
+                assertTrue(
+                    "$mode $tone supporting contrast was ${"%.2f".format(ratio)}:1, " +
+                        "needs >= 4.5:1 (alpha $ROW_SUPPORTING_ALPHA)",
+                    ratio >= 4.5,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `decorative tones never reuse the error role`() {
+        // Error belongs to failure state; a red fact row would imply a fault that
+        // is not there. Guard against a future tone being added on errorContainer.
+        listOf(false, true).forEach { dark ->
+            val scheme = hermesFallbackScheme(dark = dark)
+            RowTone.entries.forEach { tone ->
+                val (container, _) = tone.pairIn(scheme)
+                assertTrue(
+                    "tone $tone resolved to an error container",
+                    container != scheme.errorContainer,
+                )
+            }
+        }
     }
 }

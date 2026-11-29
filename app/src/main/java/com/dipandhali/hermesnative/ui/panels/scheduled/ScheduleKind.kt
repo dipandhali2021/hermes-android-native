@@ -1,5 +1,7 @@
 package com.dipandhali.hermesnative.ui.panels.scheduled
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.Color
 import com.dipandhali.hermesnative.core.model.CronJobDto
 
 /**
@@ -237,3 +239,45 @@ fun skillsFieldVisible(isScriptJob: Boolean): Boolean = !isScriptJob
  * reason and says "Skill list is not editable after creation."
  */
 fun skillsEditable(isEditing: Boolean): Boolean = !isEditing
+
+/**
+ * A colour slot for a tinted list row in the task detail sheet.
+ *
+ * Material's container roles are the sanctioned way to give adjacent rows
+ * distinct fills: each is generated from the same seed as the rest of the scheme
+ * and each ships with an `on-` partner guaranteed to be legible on it. Using raw
+ * or hand-picked colours here would break under dynamic colour, where the whole
+ * palette is derived from the user's wallpaper and a fixed hex has no idea what
+ * it is sitting next to.
+ *
+ * There is no `Error` member on purpose. Error is a state, not decoration, and a
+ * red row among the facts would read as a failure that is not there.
+ */
+enum class RowTone { PRIMARY, SECONDARY, TERTIARY, NEUTRAL }
+
+/**
+ * The supporting (second) line is the `on-` colour dimmed, which sets it apart
+ * from the headline without introducing a second hue.
+ *
+ * 0.9 is not arbitrary: it is the lowest alpha at which the dimmed pair still
+ * clears the WCAG AA 4.5:1 body-text threshold in *dark* mode, which is the
+ * tighter of the two schemes (the dark containers are low-luminance, so dimming
+ * the text toward them costs far more contrast than it does in light). At 0.8
+ * dark secondary lands at 4.12:1 and fails. `ScheduledJobsTest` pins this.
+ */
+const val ROW_SUPPORTING_ALPHA = 0.9f
+
+/**
+ * The container/content pair a tone resolves to.
+ *
+ * A pure function of the scheme rather than a composable read, so the mapping
+ * the UI uses is the same one the contrast test exercises — a tone can then
+ * never drift into a role the test is not checking.
+ */
+fun RowTone.pairIn(scheme: ColorScheme): Pair<Color, Color> =
+    when (this) {
+        RowTone.PRIMARY -> scheme.primaryContainer to scheme.onPrimaryContainer
+        RowTone.SECONDARY -> scheme.secondaryContainer to scheme.onSecondaryContainer
+        RowTone.TERTIARY -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+        RowTone.NEUTRAL -> scheme.surfaceContainerHighest to scheme.onSurface
+    }
