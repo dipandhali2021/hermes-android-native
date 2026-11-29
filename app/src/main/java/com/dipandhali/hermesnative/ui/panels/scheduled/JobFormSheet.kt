@@ -1,5 +1,7 @@
 package com.dipandhali.hermesnative.ui.panels.scheduled
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,9 +25,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ModalBottomSheet
@@ -38,6 +43,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +51,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +62,7 @@ import com.dipandhali.hermesnative.core.model.DeliveryOptionDto
 import com.dipandhali.hermesnative.core.model.ModelGroupDto
 import com.dipandhali.hermesnative.core.model.ProfileDto
 import com.dipandhali.hermesnative.core.model.SkillDto
+import com.dipandhali.hermesnative.ui.theme.HermesMotion
 
 /**
  * Create or edit a scheduled job.
@@ -110,149 +119,183 @@ fun JobFormSheet(
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        // The heading and its actions stay put while the form scrolls under
+        // them, so "Save" is always reachable without scrolling back up — the
+        // form is long enough that a saving scroll-away was the common case.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 700.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .heightIn(max = 700.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (editing != null) "Edit task" else "New task",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                if (saving) {
-                    CircularProgressIndicator(Modifier.size(20.dp))
-                } else {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Cancel")
+            SheetHeader(
+                title = if (editing != null) "Edit task" else "New task",
+                saving = saving,
+                onCancel = onDismiss,
+                onSave = {
+                    onSave(
+                        CronJobDraft(
+                            name = name,
+                            schedule = schedule.trim(),
+                            prompt = prompt.trim(),
+                            deliver = deliver,
+                            profile = profile,
+                            skills = selectedSkills,
+                            model = model,
+                            provider = provider,
+                            toastNotifications = toastNotifications,
+                            badgeNotifications = badgeNotifications,
+                            isScriptJob = editing?.isScriptJob == true,
+                        ),
+                    )
+                },
+            )
+
+            // The scroll region, with a fade at its top edge: the fields blend
+            // into the pinned heading instead of being sliced by a hard line
+            // when they pass beneath it. The scrim is drawn *over* the content
+            // in the sheet's own container colour, so it reads as the heading
+            // casting a soft edge rather than as a tinted band.
+            val scrollState = rememberScrollState()
+            // The blend fades in only once content is actually under the header.
+            // At rest the form's top edge is a clean line, and a permanent scrim
+            // there would just tint the first field.
+            val scrolled by remember {
+                derivedStateOf { scrollState.value > 0 }
+            }
+            val scrimAlpha by animateFloatAsState(
+                targetValue = if (scrolled) 1f else 0f,
+                animationSpec = HermesMotion.effects(),
+                label = "form-top-scrim",
+            )
+            Box(Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 20.dp)
+                        // Clears the top blend so the first field is whole at
+                        // rest, not peeking through the fade.
+                        .padding(top = 18.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Name (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (editing?.isScriptJob == true) {
+                        ScriptBanner()
+                    }
+
+                    ScheduleEditor(
+                        preset = preset,
+                        onPresetChange = { preset = it },
+                        values = values,
+                        onValuesChange = { values = it },
+                        schedule = schedule,
+                        onScheduleChange = { schedule = it },
+                        onPickTime = { showTimePicker = true },
+                    )
+
+                    if (editing?.isScriptJob != true) {
+                        OutlinedTextField(
+                            value = prompt,
+                            onValueChange = { prompt = it },
+                            label = { Text("Prompt") },
+                            placeholder = { Text("Must be self-contained") },
+                            minLines = 4,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    DropdownField(
+                        label = "Deliver output to",
+                        value = deliver,
+                        options = deliverOptions.map { it.value.orEmpty() to it.displayLabel },
+                        onSelect = { deliver = it },
+                    )
+
+                    DropdownField(
+                        label = "Profile",
+                        value = profile.orEmpty(),
+                        options = listOf("" to "Server default") +
+                            profiles.map { p -> (p.name.orEmpty()) to p.label },
+                        onSelect = { profile = it.ifBlank { null } },
+                    )
+
+                    ModelField(
+                        model = model,
+                        provider = provider,
+                        groups = modelGroups,
+                        enabled = editing?.isScriptJob != true,
+                        onSelect = { m, p -> model = m; provider = p },
+                    )
+
+                    ToggleRow(
+                        label = "Completion toasts",
+                        hint = "Show a toast when this task finishes.",
+                        checked = toastNotifications,
+                        onChange = { toastNotifications = it },
+                    )
+                    ToggleRow(
+                        label = "Tasks badge",
+                        hint = "Count this job's completions in the Tasks badge. "
+                            + "Turn off for high-frequency silent jobs.",
+                        checked = badgeNotifications,
+                        onChange = { badgeNotifications = it },
+                    )
+
+                    // Last, matching the WebUI's field order. Always present for an
+                    // agent job, even before the skills load or when the server has
+                    // none: it is a form field, not a conditional. A script job has
+                    // no agent to invoke skills, so it is omitted.
+                    if (skillsFieldVisible(editing?.isScriptJob == true)) {
+                        SkillPicker(
+                            all = skills,
+                            selected = selectedSkills,
+                            readOnly = !skillsEditable(editing?.id != null),
+                            loading = loading,
+                            onChange = { selectedSkills = it },
+                        )
+                    }
+
+                    if (error != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
                     }
                 }
-                IconButton(
-                    onClick = {
-                        onSave(
-                            CronJobDraft(
-                                name = name,
-                                schedule = schedule.trim(),
-                                prompt = prompt.trim(),
-                                deliver = deliver,
-                                profile = profile,
-                                skills = selectedSkills,
-                                model = model,
-                                provider = provider,
-                                toastNotifications = toastNotifications,
-                                badgeNotifications = badgeNotifications,
-                                isScriptJob = editing?.isScriptJob == true,
+
+                // The blend itself. Height is one field's worth, not a hairline:
+                // a short scrim reads as a shadow, a tall one as haze, and this
+                // sits between the two. Drawn last so it overlays the scroll.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(16.dp)
+                        .alpha(scrimAlpha)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.surfaceContainerLow,
+                                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0f),
+                                ),
                             ),
-                        )
-                    },
-                    enabled = !saving,
-                ) {
-                    Icon(Icons.Rounded.Check, contentDescription = "Save")
-                }
-            }
-
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Name (optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            if (editing?.isScriptJob == true) {
-                ScriptBanner()
-            }
-
-            ScheduleEditor(
-                preset = preset,
-                onPresetChange = { preset = it },
-                values = values,
-                onValuesChange = { values = it },
-                schedule = schedule,
-                onScheduleChange = { schedule = it },
-                onPickTime = { showTimePicker = true },
-            )
-
-            if (editing?.isScriptJob != true) {
-                OutlinedTextField(
-                    value = prompt,
-                    onValueChange = { prompt = it },
-                    label = { Text("Prompt") },
-                    placeholder = { Text("Must be self-contained") },
-                    minLines = 4,
-                    modifier = Modifier.fillMaxWidth(),
+                        ),
                 )
-            }
-
-            DropdownField(
-                label = "Deliver output to",
-                value = deliver,
-                options = deliverOptions.map { it.value.orEmpty() to it.displayLabel },
-                onSelect = { deliver = it },
-            )
-
-            DropdownField(
-                label = "Profile",
-                value = profile.orEmpty(),
-                options = listOf("" to "Server default") +
-                    profiles.map { p -> (p.name.orEmpty()) to p.label },
-                onSelect = { profile = it.ifBlank { null } },
-            )
-
-            ModelField(
-                model = model,
-                provider = provider,
-                groups = modelGroups,
-                enabled = editing?.isScriptJob != true,
-                onSelect = { m, p -> model = m; provider = p },
-            )
-
-            ToggleRow(
-                label = "Completion toasts",
-                hint = "Show a toast when this task finishes.",
-                checked = toastNotifications,
-                onChange = { toastNotifications = it },
-            )
-            ToggleRow(
-                label = "Tasks badge",
-                hint = "Count this job's completions in the Tasks badge. "
-                    + "Turn off for high-frequency silent jobs.",
-                checked = badgeNotifications,
-                onChange = { badgeNotifications = it },
-            )
-
-            // Last, matching the WebUI's field order. Always present for an agent
-            // job, even before the skills load or when the server has none: it is
-            // a form field, not a conditional. A script job has no agent to invoke
-            // skills, so it is omitted.
-            if (skillsFieldVisible(editing?.isScriptJob == true)) {
-                SkillPicker(
-                    all = skills,
-                    selected = selectedSkills,
-                    readOnly = !skillsEditable(editing?.id != null),
-                    loading = loading,
-                    onChange = { selectedSkills = it },
-                )
-            }
-
-            if (error != null) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
             }
         }
     }
@@ -278,6 +321,92 @@ fun JobFormSheet(
             dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
             text = { TimePicker(state = timeState) },
         )
+    }
+}
+
+/**
+ * The form's pinned heading: the title on the left, a Save/Cancel group on the
+ * right.
+ *
+ * The two actions are a matched pair, so they are drawn as one group rather than
+ * two loose icons. Cancel is a quiet, bordered dismiss — it is the escape hatch,
+ * not a peer of the commit — and Save is the single filled, tinted action on the
+ * screen, because there is exactly one thing to do here. Tinting both, or neither,
+ * is what made the old pair read as decoration: a ✓ and a ✕ at equal weight say
+ * nothing about which one finishes the task.
+ *
+ * While a save is in flight the group collapses to a spinner, so the buttons
+ * cannot be double-tapped and a slow request has somewhere visible to wait.
+ */
+@Composable
+private fun SheetHeader(
+    title: String,
+    saving: Boolean,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+
+        if (saving) {
+            Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.dp,
+                )
+            }
+        } else {
+            // Cancel: a quiet tonal icon button. Neutral by construction — its
+            // container is the surface's own highest tone, so it never competes
+            // with the commit beside it.
+            FilledTonalIconButton(
+                onClick = onCancel,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Cancel",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            // Save: the one filled primary action. On a dark sheet a filled
+            // primary reads as the single strong, tinted target, which is what a
+            // commit deserves and what the two flat icons never conveyed.
+            FilledIconButton(
+                onClick = onSave,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Save",
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
     }
 }
 
