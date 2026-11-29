@@ -60,8 +60,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -132,8 +134,7 @@ import com.dipandhali.hermesnative.ui.chat.components.VoiceRecordingBar
 import com.dipandhali.hermesnative.ui.chat.components.rememberKeyboardHeight
 import com.dipandhali.hermesnative.ui.chat.components.stageAttachments
 import com.dipandhali.hermesnative.ui.chat.components.voiceModeIcon
-import com.dipandhali.hermesnative.ui.components.FabMenu
-import com.dipandhali.hermesnative.ui.components.FabMenuAction
+import com.dipandhali.hermesnative.ui.panels.PanelKind
 import com.dipandhali.hermesnative.ui.sessions.SessionsEffect
 import com.dipandhali.hermesnative.ui.sessions.SessionsViewModel
 import com.dipandhali.hermesnative.ui.sessions.relativeTime
@@ -165,10 +166,12 @@ fun HomeScreen(
     onOpenSessionAndSend: (String, String, List<AttachmentDto>) -> Unit,
     onSeeAllSessions: () -> Unit,
     onOpenSettings: () -> Unit,
-    fabActions: List<FabMenuAction>,
+    onOpenPanel: (PanelKind) -> Unit,
     viewModel: SessionsViewModel = hiltViewModel(),
+    pinnedViewModel: PinnedPanelsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val pinned by pinnedViewModel.pinned.collectAsStateWithLifecycle()
     val modelSelection = displaySelection(
         state.model?.let { ModelSelection(it, state.modelProvider) },
         state.picker.catalog,
@@ -230,6 +233,25 @@ fun HomeScreen(
                     // composer's spinner must not survive a failed start.
                     composerReset++
                     snackbar.showSnackbar(effect.text)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        pinnedViewModel.effects.collect { effect ->
+            when (effect) {
+                PinnedPanelsEffect.LimitReached ->
+                    snackbar.showSnackbar("Pin limit reached — unpin one first.")
+                is PinnedPanelsEffect.Unpinned -> {
+                    val result = snackbar.showSnackbar(
+                        message = "${effect.kind.title} unpinned",
+                        actionLabel = "Undo",
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        pinnedViewModel.undoUnpin()
+                    }
                 }
             }
         }
@@ -380,13 +402,16 @@ fun HomeScreen(
             // grows upward from the button and may use every pixel between the
             // composer and the top bar, while the composer keeps its own place in
             // the layout no matter how much of that height the menu takes.
-            FabMenu(
-                actions = fabActions,
+            HomeFabMenu(
+                pinned = pinned,
                 expanded = menuOpen,
                 onExpandedChange = { menuOpen = it },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 8.dp),
+                onTogglePin = { kind ->
+                    menuOpen = false
+                    pinnedViewModel.toggle(kind)
+                },
+                onOpenPanel = onOpenPanel,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }

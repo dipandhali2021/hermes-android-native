@@ -2,16 +2,6 @@ package com.dipandhali.hermesnative.ui.nav
 
 import android.net.Uri
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.ViewKanban
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -27,7 +17,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.dipandhali.hermesnative.core.model.AttachmentDto
 import com.dipandhali.hermesnative.ui.chat.ChatScreen
-import com.dipandhali.hermesnative.ui.components.FabMenuAction
 import com.dipandhali.hermesnative.ui.connect.ConnectScreen
 import com.dipandhali.hermesnative.ui.files.FilePreviewScreen
 import com.dipandhali.hermesnative.ui.files.FilesScreen
@@ -144,33 +133,6 @@ fun HermesRoot(viewModel: RootViewModel = hiltViewModel()) {
     }
 }
 
-/**
- * The FAB menu's contents, in the desktop rail's own order.
- *
- * Labels match the desktop tooltips ("Spaces", "Agent profiles", "Tasks") so a
- * user moving between the two clients does not have to re-learn the vocabulary.
- */
-@Composable
-private fun panelActions(navigate: (String) -> Unit): List<FabMenuAction> = remember {
-    listOf(
-        PanelKind.TASKS to Icons.Rounded.CalendarMonth,
-        PanelKind.KANBAN to Icons.Rounded.ViewKanban,
-        PanelKind.SKILLS to Icons.Rounded.Psychology,
-        PanelKind.MEMORY to Icons.Rounded.Dashboard,
-        PanelKind.SPACES to Icons.Rounded.Folder,
-        PanelKind.PROFILES to Icons.Rounded.Person,
-        PanelKind.TODOS to Icons.Rounded.Checklist,
-        PanelKind.INSIGHTS to Icons.Rounded.Insights,
-        PanelKind.LOGS to Icons.Rounded.Terminal,
-    ).map { (kind, icon) ->
-        FabMenuAction(
-            label = kind.title,
-            icon = icon,
-            onClick = { navigate(Routes.panel(kind)) },
-        )
-    }
-}
-
 @Composable
 private fun HermesNavHost(startDestination: String) {
     val navController = rememberNavController()
@@ -198,7 +160,7 @@ private fun HermesNavHost(startDestination: String) {
                 },
                 onSeeAllSessions = { navController.navigate(Routes.SESSIONS) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                fabActions = panelActions { route -> navController.navigate(route) },
+                onOpenPanel = { kind -> navController.navigate(Routes.panel(kind)) },
             )
         }
 
