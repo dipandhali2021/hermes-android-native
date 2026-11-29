@@ -44,6 +44,14 @@ data class SessionRow(
     val profile: String? = null,
     @SerialName("input_tokens") val inputTokens: Long? = null,
     @SerialName("output_tokens") val outputTokens: Long? = null,
+    @SerialName("is_cli_session") val isCliSession: Boolean = false,
+    @SerialName("is_messaging_session") val isMessagingSession: Boolean = false,
+    @SerialName("session_source") val sessionSource: String? = null,
+    @SerialName("source_tag") val sourceTag: String? = null,
+    @SerialName("raw_source") val rawSource: String? = null,
+    @SerialName("source_label") val sourceLabel: String? = null,
+    @SerialName("read_only") val readOnly: Boolean = false,
+    @SerialName("is_read_only") val isReadOnlyFlag: Boolean = false,
 ) {
     /** The label to show: the generated title, else the raw one, else a fallback. */
     val label: String
@@ -52,6 +60,9 @@ data class SessionRow(
             ?: "Untitled session"
 
     val sortTime: Double get() = lastMessageAt ?: updatedAt ?: createdAt ?: 0.0
+
+    /** True when the server marks this row read-only (subagent/imported agent). */
+    val isReadOnly: Boolean get() = readOnly || isReadOnlyFlag
 }
 
 @Serializable
@@ -60,6 +71,7 @@ data class SessionListResponse(
     @SerialName("active_profile") val activeProfile: String? = null,
     @SerialName("server_time") val serverTime: Double? = null,
     @SerialName("webui_session_count") val webuiSessionCount: Int = 0,
+    @SerialName("cli_session_count") val cliSessionCount: Int = 0,
 )
 
 @Serializable
