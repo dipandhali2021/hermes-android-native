@@ -31,7 +31,6 @@ class PinnedPanelsViewModel @Inject constructor(
     val effects: Flow<PinnedPanelsEffect> = _effects.receiveAsFlow()
 
     private val mutex = Mutex()
-    private var lastUnpinned: Pair<PanelKind, Int>? = null
 
     fun toggle(kind: PanelKind) {
         viewModelScope.launch {
@@ -41,9 +40,8 @@ class PinnedPanelsViewModel @Inject constructor(
                     is PinChange.Pinned ->
                         store.setPinnedPanels(encodePinnedKinds(change.panels))
                     is PinChange.Unpinned -> {
-                        lastUnpinned = kind to change.index
                         store.setPinnedPanels(encodePinnedKinds(change.panels))
-                        _effects.send(PinnedPanelsEffect.Unpinned(kind))
+                        _effects.send(PinnedPanelsEffect.Unpinned(kind, change.index))
                     }
                     PinChange.LimitReached ->
                         _effects.send(PinnedPanelsEffect.LimitReached)
@@ -52,15 +50,14 @@ class PinnedPanelsViewModel @Inject constructor(
         }
     }
 
-    fun undoUnpin() {
+    fun undoUnpin(kind: PanelKind, index: Int) {
         viewModelScope.launch {
             mutex.withLock {
-                val (kind, index) = lastUnpinned ?: return@withLock
-                lastUnpinned = null
                 val current = decodePinnedKinds(store.pinnedPanels.first())
                 when (val change = restorePinned(current, kind, index)) {
                     is PinChange.Pinned ->
                         store.setPinnedPanels(encodePinnedKinds(change.panels))
+                    // restorePinned never unpins; kept for exhaustiveness.
                     is PinChange.Unpinned -> Unit
                     PinChange.LimitReached ->
                         _effects.send(PinnedPanelsEffect.LimitReached)
@@ -72,5 +69,5 @@ class PinnedPanelsViewModel @Inject constructor(
 
 sealed interface PinnedPanelsEffect {
     data object LimitReached : PinnedPanelsEffect
-    data class Unpinned(val kind: PanelKind) : PinnedPanelsEffect
+    data class Unpinned(val kind: PanelKind, val index: Int) : PinnedPanelsEffect
 }

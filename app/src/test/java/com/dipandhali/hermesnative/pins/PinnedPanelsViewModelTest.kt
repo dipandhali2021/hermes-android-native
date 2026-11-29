@@ -6,6 +6,7 @@ import com.dipandhali.hermesnative.ui.home.PinnedPanelsViewModel
 import com.dipandhali.hermesnative.ui.panels.PanelKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -33,10 +34,14 @@ class PinnedPanelsViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private class FakeStore(initial: List<String> = emptyList()) : PinnedPanelsStore {
+    private class FakeStore(
+        initial: List<String> = emptyList(),
+        private val delayMillis: Long = 0,
+    ) : PinnedPanelsStore {
         val state = MutableStateFlow(initial)
         override val pinnedPanels: Flow<List<String>> = state
         override suspend fun setPinnedPanels(names: List<String>) {
+            if (delayMillis > 0) delay(delayMillis)
             state.value = names
         }
     }
@@ -67,7 +72,7 @@ class PinnedPanelsViewModelTest {
         vm.toggle(PanelKind.LOGS)
         advanceUntilIdle()
         assertEquals(listOf(PanelKind.KANBAN), vm.pinned.value)
-        assertEquals(PinnedPanelsEffect.Unpinned(PanelKind.LOGS), vm.effects.first())
+        assertEquals(PinnedPanelsEffect.Unpinned(PanelKind.LOGS, 1), vm.effects.first())
     }
 
     @Test
@@ -88,7 +93,9 @@ class PinnedPanelsViewModelTest {
         advanceUntilIdle()
         vm.toggle(PanelKind.LOGS)
         advanceUntilIdle()
-        vm.undoUnpin()
+        assertEquals(listOf(PanelKind.KANBAN, PanelKind.TASKS), vm.pinned.value)
+        assertEquals(PinnedPanelsEffect.Unpinned(PanelKind.LOGS, 1), vm.effects.first())
+        vm.undoUnpin(PanelKind.LOGS, 1)
         advanceUntilIdle()
         assertEquals(listOf(PanelKind.KANBAN, PanelKind.LOGS, PanelKind.TASKS), vm.pinned.value)
     }
@@ -98,18 +105,43 @@ class PinnedPanelsViewModelTest {
         val store = FakeStore(listOf("KANBAN", "LOGS", "TASKS"))
         val vm = PinnedPanelsViewModel(store)
         advanceUntilIdle()
-        vm.toggle(PanelKind.LOGS) // unpin; lastUnpinned = LOGS
+        vm.toggle(PanelKind.LOGS) // unpin; the effect carries LOGS and its index
         advanceUntilIdle()
-        assertEquals(PinnedPanelsEffect.Unpinned(PanelKind.LOGS), vm.effects.first())
+        assertEquals(PinnedPanelsEffect.Unpinned(PanelKind.LOGS, 1), vm.effects.first())
         vm.toggle(PanelKind.INSIGHTS)
         vm.toggle(PanelKind.SKILLS) // 4 pins
         advanceUntilIdle()
-        vm.undoUnpin()
+        vm.undoUnpin(PanelKind.LOGS, 1)
         advanceUntilIdle()
         assertEquals(PinnedPanelsEffect.LimitReached, vm.effects.first())
         assertEquals(
             listOf(PanelKind.KANBAN, PanelKind.TASKS, PanelKind.INSIGHTS, PanelKind.SKILLS),
             vm.pinned.value,
         )
+    }
+
+    @Test
+    fun `undo targets the requested unpin when two are in flight`() = runTest(dispatcher) {
+        val store = FakeStore(listOf("KANBAN", "LOGS", "TASKS"))
+        val vm = PinnedPanelsViewModel(store)
+        advanceUntilIdle()
+        vm.toggle(PanelKind.LOGS)
+        vm.toggle(PanelKind.KANBAN)
+        advanceUntilIdle()
+        vm.undoUnpin(PanelKind.LOGS, 1)
+        advanceUntilIdle()
+        assertEquals(listOf(PanelKind.TASKS, PanelKind.LOGS), vm.pinned.value)
+    }
+
+    @Test
+    fun `concurrent toggles are serialized`() = runTest(dispatcher) {
+        val store = FakeStore(listOf("KANBAN"), delayMillis = 50)
+        val vm = PinnedPanelsViewModel(store)
+        advanceUntilIdle()
+        vm.toggle(PanelKind.LOGS)
+        vm.toggle(PanelKind.TASKS)
+        advanceUntilIdle()
+        assertEquals(listOf(PanelKind.KANBAN, PanelKind.LOGS, PanelKind.TASKS), vm.pinned.value)
+        assertEquals(listOf("KANBAN", "LOGS", "TASKS"), store.state.value)
     }
 }

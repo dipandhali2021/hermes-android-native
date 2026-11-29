@@ -1,6 +1,5 @@
 package com.dipandhali.hermesnative.pins
 
-import com.dipandhali.hermesnative.ui.home.MAX_PINNED_PANELS
 import com.dipandhali.hermesnative.ui.home.PinChange
 import com.dipandhali.hermesnative.ui.home.decodePinnedKinds
 import com.dipandhali.hermesnative.ui.home.restorePinned
@@ -33,7 +32,15 @@ class PinnedPanelsTest {
     fun `a fifth pin is refused`() {
         val four = listOf(kanban, logs, tasks, insights)
         assertEquals(PinChange.LimitReached, togglePinned(four, skills))
-        assertEquals(MAX_PINNED_PANELS, four.size)
+    }
+
+    @Test
+    fun `toggling a pinned kind at the cap unpins instead of refusing`() {
+        val four = listOf(kanban, logs, tasks, insights)
+        assertEquals(
+            PinChange.Unpinned(listOf(kanban, tasks, insights), 1),
+            togglePinned(four, logs),
+        )
     }
 
     @Test

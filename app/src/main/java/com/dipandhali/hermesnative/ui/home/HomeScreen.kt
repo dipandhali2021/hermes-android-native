@@ -250,7 +250,7 @@ fun HomeScreen(
                         duration = SnackbarDuration.Short,
                     )
                     if (result == SnackbarResult.ActionPerformed) {
-                        pinnedViewModel.undoUnpin()
+                        pinnedViewModel.undoUnpin(effect.kind, effect.index)
                     }
                 }
             }
