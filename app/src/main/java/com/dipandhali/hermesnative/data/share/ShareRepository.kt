@@ -19,12 +19,19 @@ class ShareRepository @Inject constructor(
     private val serverState: ServerState,
 ) {
 
-    /** Creates or refreshes the public link and returns its absolute URL. */
+    /**
+     * Creates or refreshes the public link.
+     *
+     * The server's `url` is server-relative (`/share/<token>`); it is resolved
+     * against the base we just talked to so the caller can hand it straight to
+     * the system share sheet and have it open somewhere.
+     */
     suspend fun create(sessionId: String): Result<ShareDto> {
         val baseUrl = serverState.currentBaseUrl
             ?: return Result.failure(ApiException(DataError.NotHermes))
         return api.createShare(baseUrl, sessionId).mapCatching { response ->
-            response.share ?: throw ApiException(DataError.Malformed("no share"))
+            val share = response.share ?: throw ApiException(DataError.Malformed("no share"))
+            share.copy(url = share.url.absoluteAgainst(baseUrl))
         }
     }
 
@@ -33,4 +40,15 @@ class ShareRepository @Inject constructor(
             ?: return Result.failure(ApiException(DataError.NotHermes))
         return api.revokeShare(baseUrl, sessionId)
     }
+}
+
+/**
+ * Resolves [path] against [baseUrl]. An already-absolute URL (a server that
+ * learns to send one) is returned untouched; a protocol-relative or rooted
+ * path is joined onto the base's origin.
+ */
+internal fun String.absoluteAgainst(baseUrl: String): String {
+    if (startsWith("http://") || startsWith("https://")) return this
+    val origin = baseUrl.trimEnd('/')
+    return if (startsWith("/")) "$origin$this" else "$origin/$this"
 }

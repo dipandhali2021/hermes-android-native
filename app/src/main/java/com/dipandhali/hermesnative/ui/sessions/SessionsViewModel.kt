@@ -362,7 +362,13 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
 
     fun toggleArchived() {
         val next = !_state.value.showArchived
-        _state.update { it.copy(showArchived = next, archivedRows = if (next) it.archivedRows else emptyList()) }
+        _state.update {
+            it.copy(
+                showArchived = next,
+                archivedRows = if (next) it.archivedRows else emptyList(),
+                archivedFetched = if (next) it.archivedFetched else 0,
+            )
+        }
         if (next) reloadArchived()
     }
 
@@ -376,6 +382,7 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
                         it.copy(
                             archivedRows = page.archived,
                             archivedTotal = page.archivedCount,
+                            archivedFetched = page.archived.size,
                             archivedLoading = false,
                         )
                     }
@@ -388,30 +395,33 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
     }
 
     /**
-     * Appends the next archived page, deduping by id. The offset advances by the
-     * page size, not by the merged size: dedupe can drop repeats, and deriving
-     * the offset from the post-dedupe count would then re-request a window we
-     * have already seen and stall.
+     * Appends the next archived page, deduping by id.
+     *
+     * The offset advances by how many rows the *server* has handed out
+     * ([archivedFetched]), never by the merged list size: dedupe makes the
+     * merged size lag, and an offset derived from it would re-request a window
+     * we have already seen and let the section stall with rows unreachable.
      */
     fun loadMoreArchived() {
         val current = _state.value
-        if (current.archivedLoading || current.archivedRows.size >= current.archivedTotal) return
-        val pageIndex = current.archivedRows.size / ARCHIVED_PAGE_SIZE
+        if (current.archivedLoading || current.archivedFetched >= current.archivedTotal) return
         _state.update { it.copy(archivedLoading = true) }
         viewModelScope.launch {
             repository.listPage(
                 includeArchived = true,
                 archivedLimit = ARCHIVED_PAGE_SIZE,
-                archivedOffset = pageIndex * ARCHIVED_PAGE_SIZE,
+                archivedOffset = current.archivedFetched,
             ).onSuccess { page ->
                 _state.update { s ->
                     val seen = s.archivedRows.mapTo(mutableSetOf()) { it.sessionId }
+                    val fresh = page.archived.filter { it.sessionId !in seen }
                     s.copy(
-                        // A page that adds nothing means we are done; clamping
-                        // the total stops the guard from re-opening forever.
-                        archivedRows = s.archivedRows + page.archived.filter { it.sessionId !in seen },
-                        archivedTotal = if (page.archived.all { it.sessionId in seen }) {
-                            minOf(s.archivedTotal, s.archivedRows.size)
+                        archivedRows = s.archivedRows + fresh,
+                        // A short page means the server is out of rows; stop
+                        // asking without trusting the count to be exact.
+                        archivedFetched = s.archivedFetched + page.archived.size,
+                        archivedTotal = if (page.archived.size < ARCHIVED_PAGE_SIZE) {
+                            s.archivedFetched + page.archived.size
                         } else {
                             page.archivedCount
                         },
@@ -447,16 +457,27 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
         if (ids.isEmpty()) return
         _state.update { it.copy(batchBusy = true, batchProgress = 0 to ids.size) }
         viewModelScope.launch {
-            var done = 0
-            for (id in ids) {
-                op(id)
-                done++
-                _state.update { it.copy(batchProgress = done to ids.size) }
+            var ok = 0
+            var failed = 0
+            try {
+                for (id in ids) {
+                    // Each row is its own request and can fail on its own; count
+                    // it and keep going rather than claiming a clean sweep.
+                    if (op(id).isSuccess) ok++ else failed++
+                    _state.update { it.copy(batchProgress = (ok + failed) to ids.size) }
+                }
+            } finally {
+                // The bar and the selection must clear even if the loop threw,
+                // or the contextual toolbar is stuck on screen.
+                _state.update {
+                    it.copy(batchBusy = false, batchProgress = null, selectionMode = false, selected = emptySet())
+                }
             }
-            _state.update {
-                it.copy(batchBusy = false, batchProgress = null, selectionMode = false, selected = emptySet())
-            }
-            emit(SessionsEffect.Message("$done updated"))
+            emit(
+                SessionsEffect.Message(
+                    if (failed == 0) "$ok updated" else "$ok updated, $failed failed",
+                ),
+            )
             refresh()
         }
     }
@@ -1244,9 +1265,15 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
                 // let that section own it.
                 state.copy(sessions = state.sessions.filterNot { it.sessionId == row.sessionId })
             } else {
-                // Restoring pulls the row out of the archived section at once,
-                // so the section is not left showing a row that is live again.
-                state.copy(archivedRows = state.archivedRows.filterNot { it.sessionId == row.sessionId })
+                // Restoring re-inserts the row optimistically so it does not
+                // vanish from both lists for a round trip; refresh reconciles
+                // the exact position.
+                state.copy(
+                    sessions = (state.sessions + row.copy(archived = false))
+                        .distinctBy { it.sessionId }
+                        .sortedWith(pinnedFirst),
+                    archivedRows = state.archivedRows.filterNot { it.sessionId == row.sessionId },
+                )
             }
         }
         viewModelScope.launch {
@@ -1405,6 +1432,12 @@ data class SessionsUiState(
     val showArchived: Boolean = false,
     val archivedRows: List<SessionRow> = emptyList(),
     val archivedTotal: Int = 0,
+    /**
+     * How many archived rows the server has handed out, tracked separately from
+     * [archivedRows] because dedupe makes the merged size smaller; the paging
+     * offset must follow the server's count or it regresses and stalls.
+     */
+    val archivedFetched: Int = 0,
     val archivedLoading: Boolean = false,
 
     // ---- select mode ----

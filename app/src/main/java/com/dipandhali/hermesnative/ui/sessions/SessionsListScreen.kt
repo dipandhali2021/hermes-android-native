@@ -140,6 +140,7 @@ fun SessionsListScreen(
             if (state.selectionMode) {
                 SelectionTopBar(
                     count = state.selected.size,
+                    busy = state.batchBusy,
                     batchProgress = state.batchProgress,
                     onCancel = viewModel::exitSelection,
                     onSelectAll = viewModel::selectAllVisible,
@@ -278,14 +279,15 @@ fun SessionsListScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = if (state.query.isBlank()) {
-                                        "No conversations yet"
-                                    } else {
-                                        "Nothing matches \"${state.query}\""
+                                    text = when {
+                                        state.query.isNotBlank() -> "Nothing matches \"${state.query}\""
+                                        state.projectFilter != ProjectFilter.All ->
+                                            "No sessions in this project"
+                                        else -> "No conversations yet"
                                     },
                                     style = MaterialTheme.typography.titleMedium,
                                 )
-                                if (state.query.isBlank()) {
+                                if (state.query.isBlank() && state.projectFilter == ProjectFilter.All) {
                                     Text(
                                         text = "Start one with the + button.",
                                         style = MaterialTheme.typography.bodyMedium,
@@ -503,6 +505,7 @@ private enum class BatchAction { ARCHIVE, DELETE }
 @Composable
 private fun SelectionTopBar(
     count: Int,
+    busy: Boolean,
     batchProgress: Pair<Int, Int>?,
     onCancel: () -> Unit,
     onSelectAll: () -> Unit,
@@ -518,13 +521,15 @@ private fun SelectionTopBar(
                 }
             },
             actions = {
-                IconButton(onClick = onSelectAll) {
+                IconButton(onClick = onSelectAll, enabled = !busy) {
                     Icon(Icons.Rounded.SelectAll, contentDescription = "Select all")
                 }
-                IconButton(onClick = onArchive, enabled = count > 0) {
+                // A batch is a run of requests; the buttons are dead until it
+                // finishes or it can be started twice over the same rows.
+                IconButton(onClick = onArchive, enabled = count > 0 && !busy) {
                     Icon(Icons.Rounded.Archive, contentDescription = "Archive selected")
                 }
-                IconButton(onClick = onDelete, enabled = count > 0) {
+                IconButton(onClick = onDelete, enabled = count > 0 && !busy) {
                     Icon(Icons.Rounded.Delete, contentDescription = "Delete selected")
                 }
             },
