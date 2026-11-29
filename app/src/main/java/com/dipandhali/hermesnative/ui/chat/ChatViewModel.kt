@@ -178,6 +178,7 @@ class ChatViewModel @Inject constructor(
                             isStreaming = detail.isStreaming,
                             activeStreamId = detail.activeStreamId,
                             usage = detail.toContextUsage() ?: state.usage,
+                            isReadOnly = detail.isReadOnly,
                         )
                     }
                     // A pick made while the transcript was still loading wins;
@@ -1498,6 +1499,8 @@ data class ChatUiState(
     val sessionId: String? = null,
     val title: String = "Chat",
     val items: List<TranscriptItem> = emptyList(),
+    /** Server rows the app may read but never write (subagent/imported agent). */
+    val isReadOnly: Boolean = false,
     val model: String? = null,
     val modelProvider: String? = null,
     val workspace: String? = null,

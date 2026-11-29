@@ -66,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -319,8 +320,25 @@ fun ChatScreen(
             )
         },
         bottomBar = {
-            Composer(
-                value = state.input,
+            if (state.isReadOnly) {
+                // A read-only session (subagent / imported external agent) can be
+                // read but not continued; an empty bar explains the missing
+                // composer instead of leaving the user tapping a dead field.
+                Text(
+                    text = "Read-only session — replies are disabled.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
+                        )
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                )
+            } else {
+                Composer(
+                    value = state.input,
                 onValueChange = viewModel::onInputChange,
                 action = state.composerAction,
                 onAction = viewModel::onPrimaryAction,
@@ -422,7 +440,8 @@ fun ChatScreen(
                 modifier = Modifier
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                     .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-            )
+                )
+            }
         },
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {

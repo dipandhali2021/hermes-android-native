@@ -124,7 +124,12 @@ data class SessionDetail(
     @SerialName("threshold_tokens") val thresholdTokens: Long? = null,
     @SerialName("last_prompt_tokens") val lastPromptTokens: Long? = null,
     @SerialName("post_compression_context_tokens_estimate") val postCompressionEstimate: Long? = null,
-)
+    @SerialName("read_only") val readOnly: Boolean = false,
+    @SerialName("is_read_only") val isReadOnlyFlag: Boolean = false,
+) {
+    /** A subagent/imported-agent session: openable and readable, never writable. */
+    val isReadOnly: Boolean get() = readOnly || isReadOnlyFlag
+}
 
 @Serializable
 data class SessionDetailResponse(
