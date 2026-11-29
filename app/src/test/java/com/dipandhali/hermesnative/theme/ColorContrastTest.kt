@@ -52,6 +52,9 @@ class ColorContrastTest {
             "onSurface/surfaceContainerHighest" to (scheme.onSurface to scheme.surfaceContainerHighest),
             "onSurfaceVariant/surface" to (scheme.onSurfaceVariant to scheme.surface),
             "onSurfaceVariant/surfaceVariant" to (scheme.onSurfaceVariant to scheme.surfaceVariant),
+            // The project count badge: label text on the highest container.
+            "onSurfaceVariant/surfaceContainerHighest" to
+                (scheme.onSurfaceVariant to scheme.surfaceContainerHighest),
             "onPrimary/primary" to (scheme.onPrimary to scheme.primary),
             "onPrimaryContainer/primaryContainer" to (scheme.onPrimaryContainer to scheme.primaryContainer),
             "onSecondary/secondary" to (scheme.onSecondary to scheme.secondary),

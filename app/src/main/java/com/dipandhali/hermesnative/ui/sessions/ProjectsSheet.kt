@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -113,7 +114,7 @@ fun ProjectsSheet(
                         )
                     },
                     name = "Unassigned",
-                    trailing = "$unassignedCount",
+                    badge = unassignedCount,
                     selected = activeProjectId == "",
                     onClick = { onSelect("") },
                 )
@@ -205,23 +206,30 @@ private fun ProjectRow(
     name: String,
     selected: Boolean,
     onClick: () -> Unit,
-    trailing: String? = null,
+    badge: Int? = null,
     trailingMenu: (@Composable () -> Unit)? = null,
 ) {
     ListItem(
         headlineContent = {
-            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = name,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    // Shrink before the badge, so a long name never pushes the
+                    // count off the row.
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (badge != null) CountBadge(badge)
+            }
         },
         leadingContent = leading,
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (trailing != null) {
-                    Text(
-                        text = trailing,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 if (selected) {
                     Icon(
                         Icons.Rounded.Check,
@@ -236,6 +244,31 @@ private fun ProjectRow(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(onClick = onClick),
     )
+}
+
+/**
+ * A small circled count, sat beside a row's label.
+ *
+ * A bare number floating at the far edge reads as a separate column; a badge
+ * attached to the name reads as belonging to it, which is what "3 unassigned"
+ * means. The grey container keeps it quiet next to the label.
+ */
+@Composable
+private fun CountBadge(count: Int) {
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "$count",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+    }
 }
 
 /** A project's colour dot; unknown/invalid colours fall back to the outline. */
