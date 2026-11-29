@@ -34,3 +34,17 @@ fun projectFilterFor(selected: String?): ProjectFilter = when {
     selected.isEmpty() -> ProjectFilter.Unassigned
     else -> ProjectFilter.Project(selected)
 }
+
+/**
+ * The colour hex the project filter button should tint by, or null when the
+ * filter is not a specific project (All / Unassigned have no colour of their
+ * own). Kept pure and here rather than in the composable so the rule — "only a
+ * real project tints the control" — is unit-testable.
+ */
+fun projectFilterColor(
+    filter: ProjectFilter,
+    projects: List<com.dipandhali.hermesnative.core.model.ProjectDto>,
+): String? {
+    if (filter !is ProjectFilter.Project) return null
+    return projects.firstOrNull { it.projectId == filter.projectId }?.color
+}

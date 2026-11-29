@@ -4,6 +4,7 @@ import com.dipandhali.hermesnative.core.model.ProjectDto
 import com.dipandhali.hermesnative.core.model.ProjectsResponse
 import com.dipandhali.hermesnative.core.model.SessionRow
 import com.dipandhali.hermesnative.ui.sessions.ProjectFilter
+import com.dipandhali.hermesnative.ui.sessions.projectFilterColor
 import com.dipandhali.hermesnative.ui.sessions.projectFilterFor
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -71,5 +72,22 @@ class ProjectFilterTest {
         assertEquals(ProjectFilter.All, projectFilterFor(null))
         assertEquals(ProjectFilter.Unassigned, projectFilterFor(""))
         assertEquals(ProjectFilter.Project("p1"), projectFilterFor("p1"))
+    }
+
+    @Test
+    fun `only a real project gives the filter button a colour`() {
+        val projects = listOf(ProjectDto("p1", "Work", color = "#7cb9ff"))
+        // All and Unassigned have no colour of their own; only a specific
+        // project tints the control.
+        assertEquals(null, projectFilterColor(ProjectFilter.All, projects))
+        assertEquals(null, projectFilterColor(ProjectFilter.Unassigned, projects))
+        assertEquals("#7cb9ff", projectFilterColor(ProjectFilter.Project("p1"), projects))
+    }
+
+    @Test
+    fun `a project with no colour, or one not in the catalog, gives null`() {
+        val projects = listOf(ProjectDto("p1", "Work"))
+        assertEquals(null, projectFilterColor(ProjectFilter.Project("p1"), projects))
+        assertEquals(null, projectFilterColor(ProjectFilter.Project("missing"), projects))
     }
 }

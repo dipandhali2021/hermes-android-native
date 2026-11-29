@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -177,16 +179,34 @@ fun SessionsListScreen(
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
             Column(Modifier.fillMaxSize()) {
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = viewModel::onSearchChange,
-                    placeholder = { Text("Search sessions") },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.extraLarge,
+                // Search and the project picker are both filters over the same
+                // list and they combine, so they share a row: search takes the
+                // width it needs, the picker stays small on the right and is the
+                // active project's own name and colour. On its own full-width
+                // row the picker read as a section header, not a control.
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = viewModel::onSearchChange,
+                        placeholder = { Text("Search sessions") },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.extraLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ProjectFilterButton(
+                        label = state.projectFilterLabel(),
+                        // The active project's colour, so the filtered state is
+                        // identifiable at a glance; All/Unassigned carry none.
+                        dotColor = state.activeProjectColor(),
+                        onClick = viewModel::openProjectSheet,
+                    )
+                }
 
                 // All / Chats / CLI. Search ignores this and spans both buckets;
                 // this only decides which bucket a blank query shows.
@@ -220,15 +240,6 @@ fun SessionsListScreen(
                         }
                     }
                 }
-
-                // The project grouping. The WebUI uses a chip bar; on a phone a
-                // single button that names the active grouping and opens a sheet
-                // keeps the same power without a horizontal scroller fighting
-                // the list for vertical space.
-                ProjectFilterRow(
-                    label = state.projectFilterLabel(),
-                    onClick = viewModel::openProjectSheet,
-                )
 
                 // The query matched the bucket the user is not looking at.
                 if (state.searchSpansBoth) {
@@ -544,41 +555,73 @@ private fun SelectionTopBar(
     }
 }
 
-/** The project filter button: names the active grouping and opens the sheet. */
+/**
+ * The project filter, as a compact button for the search row.
+ *
+ * It shows only the active project's short label, tints when a specific project
+ * is filtered, and carries that project's colour dot so the narrowing is visible
+ * without opening the sheet. Its width is capped so a long project name truncates
+ * instead of squeezing the search field beside it.
+ */
 @Composable
-private fun ProjectFilterRow(label: String, onClick: () -> Unit) {
+private fun ProjectFilterButton(
+    label: String,
+    dotColor: String?,
+    onClick: () -> Unit,
+) {
+    val active = dotColor != null
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.large,
+        color = if (active) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        contentColor = if (active) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        shape = MaterialTheme.shapes.extraLarge,
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp)
-            .clip(MaterialTheme.shapes.large)
+            .widthIn(max = 132.dp)
+            // Match the search field's height so the two sit on one line rather
+            // than the button floating short beside a 56dp text field.
+            .heightIn(min = 56.dp)
+            .clip(MaterialTheme.shapes.extraLarge)
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.FolderOpen,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (active) {
+                // The project's own colour, so the filter reads as "this project"
+                // rather than as another generic control.
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(parseHexColor(dotColor) ?: MaterialTheme.colorScheme.primary),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.FolderOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = false),
             )
             Icon(
                 imageVector = Icons.Rounded.ExpandMore,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                contentDescription = "Choose project",
+                modifier = Modifier.size(16.dp),
             )
         }
     }
@@ -830,6 +873,14 @@ private fun SessionsUiState.projectFilterLabel(): String = when (val f = project
     is ProjectFilter.Project -> projects.firstOrNull { it.projectId == f.projectId }?.name
         ?: "Project"
 }
+
+/**
+ * The active project's colour hex, or null for All/Unassigned. Only a real
+ * project has a colour to show, so the button can tell "filtered to a project"
+ * from "showing everything".
+ */
+private fun SessionsUiState.activeProjectColor(): String? =
+    projectFilterColor(projectFilter, projects)
 
 /** Hands a plain-text payload (a share link) to the system share sheet. */
 private fun shareText(context: Context, text: String) {

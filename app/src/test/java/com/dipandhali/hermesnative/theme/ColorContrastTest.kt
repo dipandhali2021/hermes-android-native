@@ -52,6 +52,9 @@ class ColorContrastTest {
             "onSurface/surfaceContainerHighest" to (scheme.onSurface to scheme.surfaceContainerHighest),
             "onSurfaceVariant/surface" to (scheme.onSurfaceVariant to scheme.surface),
             "onSurfaceVariant/surfaceVariant" to (scheme.onSurfaceVariant to scheme.surfaceVariant),
+            // The project filter button's quiet state: label on its tonal fill.
+            "onSurfaceVariant/surfaceContainerHigh" to
+                (scheme.onSurfaceVariant to scheme.surfaceContainerHigh),
             // The project count badge: label text on the highest container.
             "onSurfaceVariant/surfaceContainerHighest" to
                 (scheme.onSurfaceVariant to scheme.surfaceContainerHighest),
