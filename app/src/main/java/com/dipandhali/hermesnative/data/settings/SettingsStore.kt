@@ -140,6 +140,11 @@ class SettingsStore @Inject constructor(
         context.dataStore.edit { it.remove(Keys.pinnedPanels) }
     }
 
+    /** Clears the home bucket switch on sign-out; a server URL change keeps it. */
+    suspend fun clearHomeSessionFilter() {
+        context.dataStore.edit { it.remove(Keys.homeSessionFilter) }
+    }
+
     fun cookieJar(): PersistentCookieJar = PersistentCookieJar(
         load = ::loadCookies,
         save = ::persistCookies,

@@ -98,8 +98,8 @@ class SessionsViewModel @Inject constructor(
         // hidden behind the tab the user happened to be on.
         val next = current.copy(query = query)
         if (query.isBlank()) return@update next
-        val chats = next.visibleChats.isNotEmpty()
-        val cli = next.visibleCli.isNotEmpty()
+        val chats = next.sessions.matchesBucket(query, SessionListFilter.CHATS)
+        val cli = next.sessions.matchesBucket(query, SessionListFilter.CLI)
         val filter = when {
             cli && !chats -> SessionListFilter.CLI
             chats && !cli -> SessionListFilter.CHATS
@@ -1010,16 +1010,12 @@ data class SessionsUiState(
     val visible: List<SessionRow>
         get() = sessions.filterByQuery(query, sessionFilter)
 
-    val visibleChats: List<SessionRow> get() = sessions.filterByQuery(query, SessionListFilter.CHATS)
-
-    val visibleCli: List<SessionRow> get() = sessions.filterByQuery(query, SessionListFilter.CLI)
-
     /** True when a non-blank query has matches in a bucket other than the shown one. */
     val searchSpansBoth: Boolean
         get() = query.isNotBlank() && when (sessionFilter) {
             SessionListFilter.ALL -> false
-            SessionListFilter.CHATS -> visibleCli.isNotEmpty()
-            SessionListFilter.CLI -> visibleChats.isNotEmpty()
+            SessionListFilter.CHATS -> sessions.matchesBucket(query, SessionListFilter.CLI)
+            SessionListFilter.CLI -> sessions.matchesBucket(query, SessionListFilter.CHATS)
         }
 }
 
@@ -1044,8 +1040,28 @@ fun List<SessionRow>.filterByQuery(
             SessionListFilter.CLI -> live.filter { it.source() == SessionSource.CLI }
         }
     }
-    return live.filter {
-        it.label.contains(q, ignoreCase = true) ||
-            it.workspace?.contains(q, ignoreCase = true) == true
+    return live.filter { it.matchesText(q) }
+}
+
+/**
+ * Whether a bucket holds a [query]-match. This is the bucket-restricted probe
+ * the auto-switch and the "more results in" hint need: [filterByQuery] spans
+ * every bucket for a non-blank query on purpose, so it cannot answer
+ * "does THIS bucket match?".
+ */
+fun List<SessionRow>.matchesBucket(query: String, filter: SessionListFilter): Boolean {
+    val q = query.trim()
+    return filterNot { it.archived }.any {
+        when (filter) {
+            SessionListFilter.ALL -> if (q.isEmpty()) true else it.matchesText(q)
+            SessionListFilter.CHATS ->
+                it.source() == SessionSource.CHAT && (q.isEmpty() || it.matchesText(q))
+            SessionListFilter.CLI ->
+                it.source() == SessionSource.CLI && (q.isEmpty() || it.matchesText(q))
+        }
     }
 }
+
+private fun SessionRow.matchesText(query: String): Boolean =
+    label.contains(query, ignoreCase = true) ||
+        workspace?.contains(query, ignoreCase = true) == true

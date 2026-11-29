@@ -145,7 +145,18 @@ class ChatViewModel @Inject constructor(
         // must not overwrite the transcript of the one they are looking at.
         loadJob?.cancel()
         serverState.setActiveSession(sessionId)
-        _uiState.update { it.copy(sessionId = sessionId, isLoading = true, error = null, usage = null) }
+        _uiState.update {
+            it.copy(
+                sessionId = sessionId,
+                isLoading = true,
+                error = null,
+                usage = null,
+                // Reset until this session's own load says otherwise: the flag
+                // belongs to the session, not the view model's lifetime, or a
+                // writable session would briefly show the read-only notice.
+                isReadOnly = false,
+            )
+        }
 
         // Staged before the load so the composer shows the picks while the
         // transcript arrives, ready for the seed send below.

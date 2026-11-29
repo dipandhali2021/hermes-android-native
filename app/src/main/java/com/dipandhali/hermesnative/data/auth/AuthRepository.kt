@@ -114,6 +114,7 @@ class AuthRepository @Inject constructor(
         cookieJar.clear()
         settings.clearCookies()
         settings.clearPinnedPanels()
+        settings.clearHomeSessionFilter()
         serverState.setBaseUrl(null)
         serverState.setActiveSession(null)
     }

@@ -339,108 +339,108 @@ fun ChatScreen(
             } else {
                 Composer(
                     value = state.input,
-                onValueChange = viewModel::onInputChange,
-                action = state.composerAction,
-                onAction = viewModel::onPrimaryAction,
-                // Long-press send: hold the send button to keep the draft for
-                // reuse — the sheet's "Save current input", one gesture away.
-                onSavePrompt = { viewModel.saveDraftAsPrompt() },
-                // The context ring appears beside the mic once usage exists.
-                contextUsage = state.usage,
-                onAttach = { attachOpen = !attachOpen },
-                attachOpen = attachOpen,
-                attachPanel = {
-                    AttachPanel(
-                        voiceMode = state.voiceMode,
-                        onVoiceModeChange = viewModel::setVoiceMode,
-                        onPhotos = {
-                            attachOpen = false
-                            attachPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
-                        },
-                        onCamera = {
-                            attachOpen = false
-                            val uri = newCameraCaptureUri(context)
-                            pendingCameraUri = uri
-                            cameraCapture.launch(uri)
-                        },
-                        onFiles = {
-                            attachOpen = false
-                            filePicker.launch(arrayOf("*/*"))
-                        },
-                        chatTools = {
-                            buildList {
-                                if (state.tools.prompts.available != false) {
-                                    add(
-                                        ChatToolsRow(
-                                            icon = Icons.Rounded.Bookmarks,
-                                            title = "Saved prompts",
-                                            onClick = {
-                                                attachOpen = false
-                                                viewModel.openPrompts()
-                                            },
-                                        ),
-                                    )
-                                }
-                                if (state.tools.profiles.available != false &&
-                                    !state.tools.profiles.singleMode
-                                ) {
-                                    add(
-                                        ChatToolsRow(
-                                            icon = Icons.Rounded.ManageAccounts,
-                                            title = "Profile",
-                                            trailing = state.tools.profiles.activeName,
-                                            onClick = {
-                                                attachOpen = false
-                                                viewModel.openProfilePicker()
-                                            },
-                                        ),
-                                    )
-                                }
-                                if (state.tools.workspaces.available != false) {
-                                    add(
-                                        ChatToolsRow(
-                                            icon = Icons.Rounded.FolderOpen,
-                                            title = "Workspace",
-                                            trailing = workspaceLabelText,
-                                            onClick = {
-                                                attachOpen = false
-                                                viewModel.openWorkspacePicker()
-                                            },
-                                        ),
-                                    )
-                                }
-                            }.takeIf { it.isNotEmpty() }?.let { ChatToolsSection(rows = it) }
-                        },
+                    onValueChange = viewModel::onInputChange,
+                    action = state.composerAction,
+                    onAction = viewModel::onPrimaryAction,
+                    // Long-press send: hold the send button to keep the draft for
+                    // reuse — the sheet's "Save current input", one gesture away.
+                    onSavePrompt = { viewModel.saveDraftAsPrompt() },
+                    // The context ring appears beside the mic once usage exists.
+                    contextUsage = state.usage,
+                    onAttach = { attachOpen = !attachOpen },
+                    attachOpen = attachOpen,
+                    attachPanel = {
+                        AttachPanel(
+                            voiceMode = state.voiceMode,
+                            onVoiceModeChange = viewModel::setVoiceMode,
+                            onPhotos = {
+                                attachOpen = false
+                                attachPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            onCamera = {
+                                attachOpen = false
+                                val uri = newCameraCaptureUri(context)
+                                pendingCameraUri = uri
+                                cameraCapture.launch(uri)
+                            },
+                            onFiles = {
+                                attachOpen = false
+                                filePicker.launch(arrayOf("*/*"))
+                            },
+                            chatTools = {
+                                buildList {
+                                    if (state.tools.prompts.available != false) {
+                                        add(
+                                            ChatToolsRow(
+                                                icon = Icons.Rounded.Bookmarks,
+                                                title = "Saved prompts",
+                                                onClick = {
+                                                    attachOpen = false
+                                                    viewModel.openPrompts()
+                                                },
+                                            ),
+                                        )
+                                    }
+                                    if (state.tools.profiles.available != false &&
+                                        !state.tools.profiles.singleMode
+                                    ) {
+                                        add(
+                                            ChatToolsRow(
+                                                icon = Icons.Rounded.ManageAccounts,
+                                                title = "Profile",
+                                                trailing = state.tools.profiles.activeName,
+                                                onClick = {
+                                                    attachOpen = false
+                                                    viewModel.openProfilePicker()
+                                                },
+                                            ),
+                                        )
+                                    }
+                                    if (state.tools.workspaces.available != false) {
+                                        add(
+                                            ChatToolsRow(
+                                                icon = Icons.Rounded.FolderOpen,
+                                                title = "Workspace",
+                                                trailing = workspaceLabelText,
+                                                onClick = {
+                                                    attachOpen = false
+                                                    viewModel.openWorkspacePicker()
+                                                },
+                                            ),
+                                        )
+                                    }
+                                }.takeIf { it.isNotEmpty() }?.let { ChatToolsSection(rows = it) }
+                            },
+                        )
+                    },
+                    attachments = state.pendingAttachments.map {
+                        ComposerAttachment(id = it.id, name = it.name, uriString = it.uriString)
+                    },
+                    onRemoveAttachment = viewModel::removeAttachment,
+                    onMic = onMicTap,
+                    micEnabled = !state.isBusy,
+                    voiceMode = state.voiceMode,
+                    voicePhase = state.voicePhase,
+                    onVoiceStop = viewModel::stopVoiceRecording,
+                    onVoiceCancel = viewModel::cancelVoiceRecording,
+                    voiceElapsedMs = viewModel::voiceElapsedMs,
+                    voiceAmplitude = viewModel::voiceAmplitude,
+                    leadingAccessory = {
+                        ModelChip(
+                            selection = modelSelection,
+                            catalog = state.picker.catalog,
+                            onClick = viewModel::openPicker,
+                        )
+                    },
+                    // The same inset treatment the home composer uses: the bar
+                    // carries the gesture-bar and keyboard inset itself, so both
+                    // composers sit the same height above the bottom edge.
+                    modifier = Modifier
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                     )
-                },
-                attachments = state.pendingAttachments.map {
-                    ComposerAttachment(id = it.id, name = it.name, uriString = it.uriString)
-                },
-                onRemoveAttachment = viewModel::removeAttachment,
-                onMic = onMicTap,
-                micEnabled = !state.isBusy,
-                voiceMode = state.voiceMode,
-                voicePhase = state.voicePhase,
-                onVoiceStop = viewModel::stopVoiceRecording,
-                onVoiceCancel = viewModel::cancelVoiceRecording,
-                voiceElapsedMs = viewModel::voiceElapsedMs,
-                voiceAmplitude = viewModel::voiceAmplitude,
-                leadingAccessory = {
-                    ModelChip(
-                        selection = modelSelection,
-                        catalog = state.picker.catalog,
-                        onClick = viewModel::openPicker,
-                    )
-                },
-                // The same inset treatment the home composer uses: the bar
-                // carries the gesture-bar and keyboard inset itself, so both
-                // composers sit the same height above the bottom edge.
-                modifier = Modifier
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                )
             }
         },
     ) { inner ->

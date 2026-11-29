@@ -76,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -408,8 +409,10 @@ fun HomeScreen(
                 ) {
                     // The switch filters one list to five rows; a bucket with
                     // nothing in it reads as "nothing here", never a blank pane.
-                    val recent = remember(state.visible, homeFilter) {
-                        state.visible.filterSource(homeFilter)
+                    // Keyed on the source state, not on `visible` (a derived
+                    // getter that returns a fresh list every call).
+                    val recent by remember(state.sessions, state.query, homeFilter) {
+                        derivedStateOf { state.visible.filterSource(homeFilter) }
                     }
                     when {
                         state.isLoading && state.sessions.isEmpty() -> Box(
