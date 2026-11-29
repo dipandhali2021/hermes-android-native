@@ -8,6 +8,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.dipandhali.hermesnative.core.net.PersistentCookieJar
 import com.dipandhali.hermesnative.core.net.StoredCookie
 import com.dipandhali.hermesnative.domain.voice.VoiceInputMode
+import com.dipandhali.hermesnative.ui.sessions.SessionSource
 import com.dipandhali.hermesnative.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -30,7 +31,7 @@ private val Context.dataStore by preferencesDataStore(name = "hermes_settings")
 @Singleton
 class SettingsStore @Inject constructor(
     private val context: Context,
-) : PinnedPanelsStore {
+) : PinnedPanelsStore, HomeSessionFilterStore {
     private object Keys {
         val serverUrl = stringPreferencesKey("server_url")
         val cookies = stringPreferencesKey("cookies")
@@ -42,6 +43,7 @@ class SettingsStore @Inject constructor(
         val reasoningEffort = stringPreferencesKey("reasoning_effort")
         val voiceInputMode = stringPreferencesKey("voice_input_mode")
         val pinnedPanels = stringPreferencesKey("pinned_panels")
+        val homeSessionFilter = stringPreferencesKey("home_session_filter")
     }
 
     val serverUrl: Flow<String?> = context.dataStore.data.map { it[Keys.serverUrl] }
@@ -68,6 +70,14 @@ class SettingsStore @Inject constructor(
 
     override val pinnedPanels: Flow<List<String>> = context.dataStore.data.map {
         PinnedPanelsCodec.decode(it[Keys.pinnedPanels])
+    }
+
+    override val homeSessionFilter: Flow<SessionSource> = context.dataStore.data.map {
+        decodeHomeSessionFilter(it[Keys.homeSessionFilter])
+    }
+
+    override suspend fun setHomeSessionFilter(filter: SessionSource) {
+        context.dataStore.edit { it[Keys.homeSessionFilter] = filter.name }
     }
 
     suspend fun setServerUrl(url: String) = context.dataStore.edit { it[Keys.serverUrl] = url }

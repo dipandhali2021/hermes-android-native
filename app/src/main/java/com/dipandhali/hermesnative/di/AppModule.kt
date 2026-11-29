@@ -8,6 +8,7 @@ import com.dipandhali.hermesnative.core.net.RawSseClient
 import com.dipandhali.hermesnative.core.net.SseClient
 import com.dipandhali.hermesnative.data.kanban.DefaultKanbanRepository
 import com.dipandhali.hermesnative.data.kanban.KanbanRepository
+import com.dipandhali.hermesnative.data.settings.HomeSessionFilterStore
 import com.dipandhali.hermesnative.data.settings.PinnedPanelsStore
 import com.dipandhali.hermesnative.data.settings.ServerState
 import com.dipandhali.hermesnative.data.settings.SettingsStore
@@ -32,6 +33,10 @@ object AppModule {
     @Provides
     @Singleton
     fun providePinnedPanelsStore(settings: SettingsStore): PinnedPanelsStore = settings
+
+    @Provides
+    @Singleton
+    fun provideHomeSessionFilterStore(settings: SettingsStore): HomeSessionFilterStore = settings
 
     @Provides
     @Singleton
