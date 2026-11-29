@@ -1,11 +1,5 @@
 package com.dipandhali.hermesnative.ui.home
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,10 +40,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dipandhali.hermesnative.ui.components.FabMenu
@@ -155,7 +148,7 @@ private fun PinnedPanelRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CHIP_GAP),
     ) {
-        pinned.forEachIndexed { index, kind ->
+        pinned.forEach { kind ->
             key(kind) {
                 PinnedPanelChip(
                     kind = kind,
@@ -163,10 +156,6 @@ private fun PinnedPanelRow(
                     onOpen = { onOpen(kind) },
                     onStartEditing = onStartEditing,
                     onUnpin = { onUnpin(kind) },
-                    // Both factors are whole numbers and 4 divides them, so the
-                    // direction flips exactly on the cycle boundary instead of
-                    // resuming mid-arc.
-                    direction = if ((index / 4) % 2 == 0) 1f else -1f,
                 )
             }
         }
@@ -180,33 +169,13 @@ private fun PinnedPanelChip(
     onOpen: () -> Unit,
     onStartEditing: () -> Unit,
     onUnpin: () -> Unit,
-    direction: Float,
 ) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
 
-    // The wiggle. Rotation about the chip's centre, driven by one infinite
-    // transition per chip; `graphicsLayer` keeps it off the layout pass. The two
-    // full cycles of `Restart` (rather than `Reverse`) are what produce the
-    // left-and-right jiggle instead of a one-sided tilt.
-    val wiggle = rememberInfiniteTransition(label = "chip-wiggle")
-    val angle by wiggle.animateFloat(
-        initialValue = -JIGGLE_DEGREES,
-        targetValue = JIGGLE_DEGREES,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = JIGGLE_DURATION_MILLIS,
-                easing = LinearEasing,
-            ),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "chip-wiggle-angle",
-    )
-    val rotation = if (editing) angle * direction else 0f
-
     Box(
         modifier = Modifier
-            .wiggleIn(shown = shown, rotation = rotation)
+            .chipAppear(shown = shown)
             .size(CHIP_SIZE)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -215,6 +184,8 @@ private fun PinnedPanelChip(
                 role = Role.Button,
                 onClickLabel = if (editing) "Unpin ${kind.title}" else "Open ${kind.title}",
                 onLongClickLabel = if (editing) null else "Unpin ${kind.title}",
+                // Edit mode makes the whole chip the unpin target; the × is a
+                // hint of what a tap on the chip does, not the only hit area.
                 onClick = { if (editing) onUnpin() else onOpen() },
                 onLongClick = if (editing) null else onStartEditing,
             )
@@ -249,8 +220,10 @@ private fun PinnedPanelChip(
         }
 
         if (editing) {
+            // Decorative: the chip itself owns the unpin tap, so this badge must
+            // not steal or duplicate it. Merging into the chip's node keeps
+            // TalkBack reading one control.
             Surface(
-                onClick = onUnpin,
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.error,
                 contentColor = MaterialTheme.colorScheme.onError,
@@ -259,11 +232,7 @@ private fun PinnedPanelChip(
                     .align(Alignment.TopEnd)
                     .offset(x = REMOVE_BADGE_OVERHANG, y = -REMOVE_BADGE_OVERHANG)
                     .size(REMOVE_BADGE_SIZE)
-                    .semantics {
-                        role = Role.Button
-                        contentDescription = "Unpin ${kind.title}"
-                        onClick(label = "Unpin ${kind.title}", action = null)
-                    },
+                    .clearAndSetSemantics {},
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -277,18 +246,15 @@ private fun PinnedPanelChip(
     }
 }
 
-/** Fade-scale entrance for a chip, with the jiggle folded into the same layer. */
-private fun Modifier.wiggleIn(shown: Boolean, rotation: Float): Modifier =
+/** Fade-scale entrance for a chip. */
+private fun Modifier.chipAppear(shown: Boolean): Modifier =
     graphicsLayer {
         alpha = if (shown) 1f else 0f
         scaleX = if (shown) 1f else 0.6f
         scaleY = if (shown) 1f else 0.6f
         transformOrigin = TransformOrigin(1f, 1f)
-        rotationZ = rotation
     }
 
-private const val JIGGLE_DEGREES = 3.5f
-private const val JIGGLE_DURATION_MILLIS = 520
 private val REMOVE_BADGE_OVERHANG = 6.dp
 
 private fun panelIcon(kind: PanelKind): ImageVector = when (kind) {
