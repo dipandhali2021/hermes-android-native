@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -60,6 +61,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -135,9 +139,12 @@ import com.dipandhali.hermesnative.ui.chat.components.rememberKeyboardHeight
 import com.dipandhali.hermesnative.ui.chat.components.stageAttachments
 import com.dipandhali.hermesnative.ui.chat.components.voiceModeIcon
 import com.dipandhali.hermesnative.ui.panels.PanelKind
+import com.dipandhali.hermesnative.ui.sessions.SessionSource
 import com.dipandhali.hermesnative.ui.sessions.SessionsEffect
 import com.dipandhali.hermesnative.ui.sessions.SessionsViewModel
+import com.dipandhali.hermesnative.ui.sessions.filterSource
 import com.dipandhali.hermesnative.ui.sessions.relativeTime
+import com.dipandhali.hermesnative.ui.sessions.source
 import com.dipandhali.hermesnative.ui.theme.HermesMotion
 import kotlinx.coroutines.launch
 
@@ -169,9 +176,11 @@ fun HomeScreen(
     onOpenPanel: (PanelKind) -> Unit,
     viewModel: SessionsViewModel = hiltViewModel(),
     pinnedViewModel: PinnedPanelsViewModel = hiltViewModel(),
+    homeFilterViewModel: HomeFilterViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pinned by pinnedViewModel.pinned.collectAsStateWithLifecycle()
+    val homeFilter by homeFilterViewModel.filter.collectAsStateWithLifecycle()
     val modelSelection = displaySelection(
         state.model?.let { ModelSelection(it, state.modelProvider) },
         state.picker.catalog,
@@ -354,8 +363,32 @@ fun HomeScreen(
                         text = "Recent",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
                     )
+                    // The bucket switch sits between the heading and the way out,
+                    // so the screen reads "Recent [Chats|CLI] … All sessions".
+                    // A leading check marks the active bucket, matching the M3
+                    // segmented-button modal selection pattern.
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        SessionSource.entries.forEachIndexed { index, option ->
+                            SegmentedButton(
+                                selected = homeFilter == option,
+                                onClick = { homeFilterViewModel.setFilter(option) },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = SessionSource.entries.size,
+                                ),
+                                icon = {
+                                    SegmentedButtonDefaults.Icon(active = homeFilter == option)
+                                },
+                            ) {
+                                Text(if (option == SessionSource.CHAT) "Chats" else "CLI")
+                            }
+                        }
+                    }
                     if (state.sessions.isNotEmpty()) {
                         FilledTonalButton(onClick = onSeeAllSessions) {
                             Icon(
@@ -373,6 +406,11 @@ fun HomeScreen(
                         .weight(1f)
                         .fillMaxWidth(),
                 ) {
+                    // The switch filters one list to five rows; a bucket with
+                    // nothing in it reads as "nothing here", never a blank pane.
+                    val recent = remember(state.visible, homeFilter) {
+                        state.visible.filterSource(homeFilter)
+                    }
                     when {
                         state.isLoading && state.sessions.isEmpty() -> Box(
                             Modifier.fillMaxSize(),
@@ -382,6 +420,8 @@ fun HomeScreen(
                         state.visible.isEmpty() -> EmptyRecent(
                             hasServerData = state.sessions.isNotEmpty(),
                         )
+
+                        recent.isEmpty() -> EmptyRecent(hasServerData = true)
 
                         else -> LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -396,7 +436,7 @@ fun HomeScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             items(
-                                state.visible.take(RECENT_LIMIT),
+                                recent.take(RECENT_LIMIT),
                                 key = { it.sessionId },
                             ) { row ->
                                 RecentSessionRow(row = row, onClick = { viewModel.open(row) })
@@ -925,6 +965,16 @@ private fun RecentSessionRow(row: SessionRow, onClick: () -> Unit) {
                     shape = CircleShape,
                     modifier = Modifier.size(8.dp),
                 ) {}
+            }
+            // A CLI session is worth flagging in a chat-heavy list; a chat row
+            // needs no badge, so absence is the chat signal.
+            if (row.source() == SessionSource.CLI) {
+                Icon(
+                    imageVector = Icons.Rounded.Terminal,
+                    contentDescription = "CLI session",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
     }
