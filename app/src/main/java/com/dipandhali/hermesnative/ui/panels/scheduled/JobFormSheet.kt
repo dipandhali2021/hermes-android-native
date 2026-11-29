@@ -24,6 +24,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -142,6 +143,7 @@ fun JobFormSheet(
                                 provider = provider,
                                 toastNotifications = toastNotifications,
                                 badgeNotifications = badgeNotifications,
+                                isScriptJob = editing?.isScriptJob == true,
                             ),
                         )
                     },
@@ -352,7 +354,7 @@ private fun ScheduleEditor(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Duration forms like '30m' run once and are removed after running. "
+                        text = "This runs once and is removed after it fires. "
                             + "Use 'every 30m' to keep a recurring job.",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(12.dp),
@@ -410,8 +412,20 @@ private fun DropdownField(
     onSelect: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val selectedLabel = options.firstOrNull { it.first == value }?.second
-        ?: options.firstOrNull()?.second.orEmpty()
+    // When the stored value is not in the option list — skills or profiles not
+    // loaded yet, a profile the server no longer reports — show it verbatim
+    // rather than falling back to the first option. A control that displays
+    // "Server default" while holding a different value is a lie the user only
+    // discovers after saving.
+    val optionsWithCurrent = remember(options, value) {
+        if (options.any { it.first == value }) {
+            options
+        } else {
+            options + (value to (value.ifBlank { "—" }))
+        }
+    }
+    val selectedLabel = optionsWithCurrent.firstOrNull { it.first == value }?.second
+        ?: optionsWithCurrent.firstOrNull()?.second.orEmpty()
 
     ExposedDropdownMenuBox(
         expanded = expanded,
@@ -425,10 +439,10 @@ private fun DropdownField(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable),
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (id, text) ->
+            optionsWithCurrent.forEach { (id, text) ->
                 DropdownMenuItem(
                     text = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     onClick = {
@@ -463,7 +477,17 @@ private fun ModelField(
             }
         }
     }
-    val selected = options.firstOrNull { it.id == model } ?: options.first()
+    // A pinned model the catalog no longer lists must still display, not fall
+    // back to "Default": the pin is what the server will use until it is
+    // deliberately cleared, so showing "Default" here would misreport state.
+    val optionsWithCurrent = remember(options, model) {
+        if (model == null || options.any { it.id == model }) {
+            options
+        } else {
+            options + ModelOption(model, provider, model)
+        }
+    }
+    val selected = optionsWithCurrent.firstOrNull { it.id == model } ?: optionsWithCurrent.first()
 
     ExposedDropdownMenuBox(
         expanded = expanded,
@@ -478,10 +502,10 @@ private fun ModelField(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable),
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { option ->
+            optionsWithCurrent.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     onClick = {

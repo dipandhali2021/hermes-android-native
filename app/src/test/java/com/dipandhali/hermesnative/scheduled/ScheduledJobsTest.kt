@@ -39,17 +39,31 @@ class ScheduleKindTest {
     }
 
     @Test
+    fun `natural-language weekday phrases are cron`() {
+        // The server parses "every monday 9am" and "weekdays at 9am" as cron.
+        assertEquals(ScheduleKind.CRON, scheduleKindOf("every monday 9am"))
+        assertEquals(ScheduleKind.CRON, scheduleKindOf("weekdays at 9am"))
+    }
+
+    @Test
     fun `iso timestamps are once`() {
         assertEquals(ScheduleKind.ONCE, scheduleKindOf("2026-12-01T09:00:00"))
         assertEquals(ScheduleKind.ONCE, scheduleKindOf("2026-12-01"))
     }
 
     @Test
-    fun `bare durations are once not interval`() {
-        // This is the trap the form warns about: 30m runs once, every 30m repeats.
-        assertEquals(ScheduleKind.ONCE, scheduleKindOf("30m"))
-        assertEquals(ScheduleKind.ONCE, scheduleKindOf("2 hours"))
-        assertEquals(ScheduleKind.ONCE, scheduleKindOf("1 day"))
+    fun `bare durations are recurring intervals, matching the server`() {
+        // The server's parse_schedule is explicit: "30m" and "every 30m" are
+        // BOTH recurring. Only "in 30m" is one-shot.
+        assertEquals(ScheduleKind.INTERVAL, scheduleKindOf("30m"))
+        assertEquals(ScheduleKind.INTERVAL, scheduleKindOf("2 hours"))
+        assertEquals(ScheduleKind.INTERVAL, scheduleKindOf("1 day"))
+    }
+
+    @Test
+    fun `in-duration is the one-shot form`() {
+        assertEquals(ScheduleKind.ONCE, scheduleKindOf("in 30m"))
+        assertEquals(ScheduleKind.ONCE, scheduleKindOf("in 2 hours"))
     }
 
     @Test
@@ -62,6 +76,53 @@ class ScheduleKindTest {
     @Test
     fun `four fields is not cron`() {
         assertEquals(ScheduleKind.UNKNOWN, scheduleKindOf("0 9 * *"))
+    }
+}
+
+class ScheduleForEditTest {
+
+    @Test
+    fun `a once-at display is not submitted, run_at is`() {
+        val job = CronJobDto(
+            schedule = com.dipandhali.hermesnative.core.model.CronScheduleDto(
+                kind = "once",
+                runAt = "2026-12-01T09:00:00",
+                display = "once at 2026-12-01 09:00",
+            ),
+            scheduleDisplay = "once at 2026-12-01 09:00",
+        )
+        assertEquals("2026-12-01T09:00:00", com.dipandhali.hermesnative.ui.panels.scheduled.scheduleForEdit(job))
+    }
+
+    @Test
+    fun `a parseable natural-language display is preferred over expr`() {
+        // Submitting expr back would make the server rebuild the display and
+        // silently rewrite the user's "every monday 9am" into raw cron.
+        val job = CronJobDto(
+            schedule = com.dipandhali.hermesnative.core.model.CronScheduleDto(
+                kind = "cron",
+                expr = "0 9 * * 1",
+                display = "every monday 9am",
+            ),
+            scheduleDisplay = "every monday 9am",
+        )
+        assertEquals("every monday 9am", com.dipandhali.hermesnative.ui.panels.scheduled.scheduleForEdit(job))
+    }
+
+    @Test
+    fun `with no display the expr is used`() {
+        val job = CronJobDto(
+            schedule = com.dipandhali.hermesnative.core.model.CronScheduleDto(
+                kind = "cron",
+                expr = "0 9 * * 1",
+            ),
+        )
+        assertEquals("0 9 * * 1", com.dipandhali.hermesnative.ui.panels.scheduled.scheduleForEdit(job))
+    }
+
+    @Test
+    fun `a null job yields an empty schedule`() {
+        assertEquals("", com.dipandhali.hermesnative.ui.panels.scheduled.scheduleForEdit(null))
     }
 }
 

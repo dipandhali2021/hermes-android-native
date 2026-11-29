@@ -70,12 +70,19 @@ data class CronJobDto(
     @SerialName("badge_notifications") val badgeNotifications: Boolean = true,
     /** The server exposes but will not mutate these (e.g. a foreign profile's job). */
     @SerialName("read_only") val readOnly: Boolean = false,
-    /** Present on cross-profile rows; the profile the job actually belongs to. */
-    @SerialName("_profile") val owningProfile: String? = null,
+    /**
+     * The profile a cross-profile row actually belongs to. The server sends
+     * `owner_profile` on rows it aggregates from other profiles (and marks them
+     * `read_only`); the WebUI reads `owner_profile ?? profile`.
+     */
+    @SerialName("owner_profile") val owningProfile: String? = null,
 ) {
     val label: String get() = name?.takeIf { it.isNotBlank() } ?: id ?: "Unnamed job"
 
     val isScriptJob: Boolean get() = noAgent
+
+    /** The profile that owns this job, preferring the cross-profile marker. */
+    val ownerProfile: String? get() = owningProfile ?: profile
 
     val isPaused: Boolean get() = state == "paused" || pausedAt != null
 
@@ -192,11 +199,14 @@ data class CronJobEnvelope(
 // ---------- Request bodies ----------
 
 /**
- * The create/update payload.
+ * The create payload.
  *
- * Every optional field is nullable and **omitted when null**, because on update
- * an absent key means "leave the server's value" — sending `null` explicitly is
- * how this client clears a model/provider pin, so the two must not be conflated.
+ * Every optional field is nullable and **omitted when null** — an absent key
+ * keeps the server's default rather than clearing it.
+ *
+ * There is deliberately no `enabled` field: the server's create handler never
+ * reads it, so a "create disabled" would be a lie. Disabling a duplicate is a
+ * separate `CronUpdateRequest` (see [ScheduledJobsRepository]).
  */
 @Serializable
 data class CronJobRequest(
@@ -210,8 +220,6 @@ data class CronJobRequest(
     val provider: String? = null,
     @SerialName("toast_notifications") val toastNotifications: Boolean? = null,
     @SerialName("badge_notifications") val badgeNotifications: Boolean? = null,
-    /** Duplicating a job creates it disabled. */
-    val enabled: Boolean? = null,
 )
 
 @Serializable

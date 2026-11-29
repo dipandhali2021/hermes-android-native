@@ -3,22 +3,26 @@ package com.dipandhali.hermesnative.ui.panels.scheduled
 import com.dipandhali.hermesnative.core.model.CronJobDto
 
 /**
- * Which kind of schedule a string describes, mirroring the WebUI's
- * `_cronScheduleKindForInput`.
+ * Which kind of schedule a string describes.
  *
- * The classification matters before the server parses anything: `30m` and
- * `every 30m` look alike but the first runs *once* and is removed after it
- * fires, so the form must be able to warn about the one-shot case while the
- * user is still typing.
+ * This matches the server's own `parse_schedule` (`cron/jobs.py`), which is the
+ * authority the app actually submits to — not the WebUI's client-side heuristic,
+ * which is stale on the one case that matters: the server's docstring is explicit
+ * that `30m` and `every 30m` are **both recurring intervals**, and the one-shot
+ * by duration form is `in 30m`. Warning a user that `30m` runs once when the
+ * server will happily repeat it would train them away from a valid input.
  */
 enum class ScheduleKind {
-    /** `every 30m`, `every 2h`, `every 1d` — repeats. */
+    /**
+     * A recurring interval: `30m`, `every 30m`, `every 2h`. The bare-duration
+     * form and the `every`-prefixed form both repeat.
+     */
     INTERVAL,
 
-    /** `@daily`, `@hourly`, or five `[0-9*-,/]` fields. */
+    /** `@daily`, `@hourly`, or five `[A-Za-z0-9*-,/]` fields. */
     CRON,
 
-    /** An ISO timestamp, or a bare duration that fires once then is removed. */
+    /** An ISO timestamp, or `in <duration>` — fires once then is removed. */
     ONCE,
 
     /** Empty or not yet recognizable. */
@@ -26,27 +30,54 @@ enum class ScheduleKind {
 }
 
 /**
- * Classifies a schedule using the same rules the WebUI applies before submit.
+ * Classifies a schedule using the server's rules (see [ScheduleKind]).
  */
 fun scheduleKindOf(value: String?): ScheduleKind {
     val schedule = value?.trim().orEmpty()
     if (schedule.isEmpty()) return ScheduleKind.UNKNOWN
     val lower = schedule.lowercase()
-    if (lower.startsWith("every ")) return ScheduleKind.INTERVAL
+    // "every monday 9am" is cron on the server; "every 30m"/"30m" are intervals.
+    // The discriminator is whether the rest describes a weekday/time phrase.
+    if (lower.startsWith("every ")) {
+        return if (weekdayPhrase(schedule.substring(6).trim())) {
+            ScheduleKind.CRON
+        } else {
+            ScheduleKind.INTERVAL
+        }
+    }
+    // The explicit one-shot-by-duration form.
+    if (lower.startsWith("in ")) return ScheduleKind.ONCE
     if (lower.startsWith("@")) return ScheduleKind.CRON
     val parts = schedule.split(Regex("\\s+"))
-    if (parts.size >= 5 && parts.take(5).all { p -> p.all { it.isDigit() || it in "*-,/" } }) {
+    if (parts.size >= 5 &&
+        parts.take(5).all { p -> p.all { it.isLetterOrDigit() || it in "*-,/" } }
+    ) {
         return ScheduleKind.CRON
     }
     if (schedule.contains('T') || Regex("^\\d{4}-\\d{2}-\\d{2}").containsMatchIn(schedule)) {
         return ScheduleKind.ONCE
     }
-    if (Regex("^\\d+\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$", RegexOption.IGNORE_CASE)
-            .matches(schedule)
-    ) {
-        return ScheduleKind.ONCE
-    }
+    // A bare duration (`30m`, `2 hours`) is a recurring interval, exactly as the
+    // server parses it.
+    if (DURATION.matches(schedule)) return ScheduleKind.INTERVAL
+    // "weekdays at 9am" -> cron on the server.
+    if (lower.startsWith("weekdays at ") || weekdayPhrase(schedule)) return ScheduleKind.CRON
     return ScheduleKind.UNKNOWN
+}
+
+private val DURATION = Regex(
+    "^\\d+\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$",
+    RegexOption.IGNORE_CASE,
+)
+
+private val WEEKDAY_NAMES = listOf(
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+)
+
+/** True for a bare "monday at 9am"-style phrase the server reads as weekly cron. */
+private fun weekdayPhrase(schedule: String): Boolean {
+    val lower = schedule.lowercase()
+    return WEEKDAY_NAMES.any { lower.startsWith(it) }
 }
 
 /**
@@ -110,6 +141,36 @@ fun CronJobDto.canResume(): Boolean =
 fun partitionPaused(jobs: List<CronJobDto>): Pair<List<CronJobDto>, List<CronJobDto>> {
     val (paused, active) = jobs.partition { cronStatusOf(it) == CronStatus.PAUSED }
     return active to paused
+}
+
+/**
+ * The schedule string that should populate the edit form, mirroring the WebUI's
+ * `_cronScheduleForEdit`.
+ *
+ * Two rules, both learned from real bugs on the WebUI side:
+ *
+ * - A `once at …` label is *presentation only* and the parser rejects it, so a
+ *   one-shot job round-trips through `run_at` instead. Submitting the label
+ *   would 500.
+ * - A natural-language display that the parser *does* accept (`every monday 9am`,
+ *   `every 30m`) is preferred over the canonical `expr`, because the server
+ *   rebuilds the display from whatever is submitted — so echoing `expr` back
+ *   would silently rewrite the user's phrasing and make the rewrite stick.
+ */
+fun scheduleForEdit(job: CronJobDto?): String {
+    if (job == null) return ""
+    val schedule = job.schedule
+    val display = job.scheduleDisplay
+    val displayIsParseable = !display.isNullOrBlank() &&
+        !Regex("^\\s*once at\\s+", RegexOption.IGNORE_CASE).containsMatchIn(display)
+
+    if (schedule != null) {
+        if (schedule.kind == "once" && !schedule.runAt.isNullOrBlank()) return schedule.runAt!!
+        if (displayIsParseable) return display!!
+        schedule.expressionText?.takeIf { it.isNotBlank() }?.let { return it }
+        schedule.runAt?.takeIf { it.isNotBlank() }?.let { return it }
+    }
+    return if (displayIsParseable) display!! else ""
 }
 
 /**

@@ -182,7 +182,9 @@ fun JobDetailSheet(
                     )
                 }
                 job.deliver?.takeIf { it.isNotBlank() }?.let { DetailRow("Deliver to", it) }
-                DetailRow("Profile", job.profile ?: "Server default")
+                DetailRow("Profile", job.ownerProfile ?: "Server default")
+                DetailRow("Completion toasts", if (job.toastNotifications) "On" else "Off")
+                DetailRow("Tasks badge", if (job.badgeNotifications) "On" else "Off")
                 job.model?.takeIf { it.isNotBlank() }?.let {
                     DetailRow("Model", listOfNotNull(job.provider, it).joinToString(" · "))
                 }

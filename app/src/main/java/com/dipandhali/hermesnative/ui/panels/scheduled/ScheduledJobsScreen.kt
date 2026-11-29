@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -85,6 +88,7 @@ fun ScheduledJobsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var menuFor by remember { mutableStateOf<String?>(null) }
+    var showPaused by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) { viewModel.load() }
@@ -130,31 +134,36 @@ fun ScheduledJobsScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 when {
-                    state.isLoading && state.jobs.isEmpty() -> Loading()
-                    state.error != null -> EmptyState(
-                        title = "Couldn't load tasks",
-                        reason = state.error!!,
-                        retry = { viewModel.load(force = true) },
-                    )
-                    state.unavailable != null -> EmptyState(
-                        title = "Tasks unavailable",
-                        reason = state.unavailable!!,
-                        retry = null,
-                    )
-                    state.jobs.isEmpty() -> EmptyState(
-                        title = "No scheduled jobs",
-                        reason = "Nothing is scheduled yet. Tap New task to create one.",
-                        retry = null,
-                    )
+                    state.isLoading && state.jobs.isEmpty() -> ScrollingState { Loading() }
+                    state.error != null -> ScrollingState {
+                        EmptyState(
+                            title = "Couldn't load tasks",
+                            reason = state.error!!,
+                            retry = { viewModel.load(force = true) },
+                        )
+                    }
+                    state.unavailable != null -> ScrollingState {
+                        EmptyState(
+                            title = "Tasks unavailable",
+                            reason = state.unavailable!!,
+                            retry = null,
+                        )
+                    }
+                    state.jobs.isEmpty() -> ScrollingState {
+                        EmptyState(
+                            title = "No scheduled jobs",
+                            reason = "Nothing is scheduled yet. Tap New task to create one.",
+                            retry = null,
+                        )
+                    }
                     else -> {
                         val (active, paused) = partitionPaused(state.jobs)
-                        var showPaused by remember { mutableStateOf(false) }
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(active, key = { it.id ?: it.hashCode().toString() }) { job ->
+                            items(active, key = { it.rowKey() }) { job ->
                                 JobRow(job, menuFor, { m -> menuFor = m }, viewModel, context)
                             }
 
@@ -167,7 +176,7 @@ fun ScheduledJobsScreen(
                                     )
                                 }
                                 if (showPaused) {
-                                    items(paused, key = { it.id ?: "p-${it.hashCode()}" }) { job ->
+                                    items(paused, key = { it.rowKey() }) { job ->
                                         JobRow(job, menuFor, { m -> menuFor = m }, viewModel, context)
                                     }
                                 }
@@ -216,9 +225,10 @@ fun ScheduledJobsScreen(
     if (state.formOpen) {
         JobFormSheet(
             editing = state.formJob,
-            initial = remember(state.formJob?.id, state.formOpen) {
-                CronJobDraft.from(state.formJob)
-            },
+            // Re-key on each open (the VM bumps formSession) so a second visit
+            // to the same job starts from the server's values, not the last
+            // unsaved keystrokes.
+            initial = remember(state.formSession) { CronJobDraft.from(state.formJob) },
             loading = state.formLoading,
             saving = state.formSaving,
             error = state.formError,
@@ -242,7 +252,7 @@ private fun JobRow(
 ) {
     ScheduledJobCard(
         job = job,
-        menuOpen = menuFor == job.id,
+        menuOpen = menuFor != null && menuFor == job.id,
         onMenuOpenChange = { open -> onMenuFor(if (open) job.id else null) },
         onOpen = {
             onMenuFor(null)
@@ -487,6 +497,26 @@ private fun StatusDot(status: CronStatus) {
     )
 }
 
+/**
+ * Wraps a full-size state in a scroll container so pull-to-refresh has a nested
+ * scroll to connect to. `PullToRefreshBox` is a nested-scroll consumer, and a
+ * non-scrollable child means the gesture never reaches it — the empty and error
+ * screens would silently ignore a pull.
+ */
+@Composable
+private fun ScrollingState(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 480.dp)) { content() }
+    }
+}
+
+/** A stable LazyColumn key even for a malformed job with no id. */
+private fun CronJobDto.rowKey(): String = id ?: "job-${hashCode()}"
+
 @Composable
 private fun Loading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -528,7 +558,7 @@ private fun EmptyState(title: String, reason: String, retry: (() -> Unit)?) {
 
 /** The one quiet metadata line under the schedule. */
 private fun CronJobDto.runMetaLine(status: CronStatus): String? {
-    if (readOnly) return "Read-only · ${owningProfile ?: "another profile"}"
+    if (readOnly) return "Read-only · ${ownerProfile ?: "another profile"}"
     if (status == CronStatus.ERROR && !lastError.isNullOrBlank()) return lastError
     if (status == CronStatus.PAUSED && !pausedReason.isNullOrBlank()) return pausedReason
     nextRunAt?.takeIf { it.isNotBlank() }?.let { return "Next run: ${it.shortStamp()}" }
@@ -567,6 +597,7 @@ private fun CronJobDto.diagnosticsJson(): String = buildString {
     appendLine("  \"last_run_at\": ${lastRunAt.json()}")
     appendLine("  \"last_status\": ${lastStatus.json()}")
     appendLine("  \"last_error\": ${lastError.json()}")
+    appendLine("  \"last_delivery_error\": ${lastDeliveryError.json()}")
     appendLine("  \"deliver\": ${deliver.json()}")
     appendLine("  \"repeat\": ${repeat?.let { "{\"times\":${it.times},\"completed\":${it.completed}}" }}")
     append("}")

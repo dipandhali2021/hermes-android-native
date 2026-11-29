@@ -219,15 +219,17 @@ class ScheduledJobsViewModel @Inject constructor(
     }
 
     /**
-     * Duplicates a job. The copy is created disabled, matching the WebUI: a
-     * duplicate of a live job must not silently double its schedule.
+     * Duplicates a job. The copy is created and then disabled, matching the
+     * WebUI's intent: a duplicate of a live job must not silently double its
+     * schedule. The create handler ignores `enabled`, so the disable has to be
+     * a second call — sending it on create alone would leave the copy live.
      */
     fun duplicate(job: CronJobDto) {
         viewModelScope.launch {
             repository.create(
                 CronJobRequest(
                     name = listOfNotNull(job.name).firstOrNull()?.let { "$it (copy)" },
-                    schedule = job.schedule?.expressionText ?: job.scheduleDisplay.orEmpty(),
+                    schedule = scheduleForEdit(job),
                     prompt = job.prompt.orEmpty(),
                     deliver = job.deliver,
                     profile = job.profile,
@@ -236,11 +238,14 @@ class ScheduledJobsViewModel @Inject constructor(
                     provider = job.provider,
                     toastNotifications = job.toastNotifications,
                     badgeNotifications = job.badgeNotifications,
-                    enabled = false,
                 ),
             ).fold(
-                onSuccess = {
-                    toastMessage("Task duplicated (disabled).")
+                onSuccess = { created ->
+                    val id = created.id
+                    if (id != null) {
+                        repository.update(CronUpdateRequest(jobId = id, enabled = false))
+                    }
+                    toastMessage("Task duplicated (paused).")
                     load(force = true)
                 },
                 onFailure = ::toast,
@@ -256,6 +261,7 @@ class ScheduledJobsViewModel @Inject constructor(
             it.copy(
                 formJob = job,
                 formOpen = true,
+                formSession = it.formSession + 1,
                 formError = null,
                 formLoading = true,
                 deliverOptions = emptyList(),
@@ -301,9 +307,19 @@ class ScheduledJobsViewModel @Inject constructor(
                         jobId = editing.id,
                         name = draft.name.ifBlank { null },
                         schedule = draft.schedule,
-                        prompt = draft.prompt,
+                        // A script job may have no prompt at all; sending an empty
+                        // string would blank a field that could still carry the
+                        // stdout-as-context the job was created with.
+                        prompt = if (draft.isScriptJob && draft.prompt.isBlank()) {
+                            null
+                        } else {
+                            draft.prompt
+                        },
                         deliver = draft.deliver,
                         profile = draft.profile,
+                        // The update handler drops nulls, so an empty list is sent
+                        // as omitted — clearing all skills is not expressible
+                        // through this API. Documented rather than faked.
                         skills = draft.skills.takeIf { it.isNotEmpty() },
                         model = draft.model,
                         provider = draft.provider,
@@ -347,10 +363,18 @@ class ScheduledJobsViewModel @Inject constructor(
 
     // ---------- Live run watch ----------
 
+    /**
+     * Polls a job's run status every 3 s until it finishes.
+     *
+     * Bounded: an hour of polling is far past any sane cron timeout, and a
+     * server that keeps reporting `running` (a hung run, a stale status) must
+     * not leave a coroutine polling the network forever behind a closed sheet.
+     */
     private fun startWatching(jobId: String) {
         stopWatching()
         watchJob = viewModelScope.launch {
-            while (true) {
+            val deadline = System.currentTimeMillis() + WATCH_TIMEOUT_MS
+            while (System.currentTimeMillis() < deadline) {
                 delay(3_000)
                 val status = repository.status(jobId).getOrNull() ?: continue
                 _state.update { it.copy(running = status.running, runningElapsed = status.elapsed) }
@@ -361,6 +385,8 @@ class ScheduledJobsViewModel @Inject constructor(
                     return@launch
                 }
             }
+            // Gave up watching; stop claiming a run we can no longer confirm.
+            _state.update { it.copy(running = false) }
         }
     }
 
@@ -409,6 +435,11 @@ class ScheduledJobsViewModel @Inject constructor(
         stopWatching()
         super.onCleared()
     }
+
+    private companion object {
+        /** One hour: far past any cron run's real duration. */
+        const val WATCH_TIMEOUT_MS = 60L * 60 * 1000
+    }
 }
 
 /** The create/edit form's working values. */
@@ -445,9 +476,7 @@ data class CronJobDraft(
             if (job == null) return CronJobDraft()
             return CronJobDraft(
                 name = job.name.orEmpty(),
-                schedule = job.schedule?.expressionText
-                    ?: job.schedule?.runAt
-                    ?: job.scheduleDisplay.orEmpty(),
+                schedule = scheduleForEdit(job),
                 prompt = job.prompt.orEmpty(),
                 deliver = job.deliver ?: "local",
                 profile = job.profile,
@@ -486,6 +515,8 @@ data class ScheduledJobsUiState(
 
     // Form
     val formOpen: Boolean = false,
+    /** Bumped on each open so the form resets rather than resuming stale edits. */
+    val formSession: Int = 0,
     val formJob: CronJobDto? = null,
     val formLoading: Boolean = false,
     val formSaving: Boolean = false,

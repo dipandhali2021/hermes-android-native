@@ -129,6 +129,22 @@ class CronWireTest {
         assertTrue(json.decodeFromString(CronJobDto.serializer(), """{"paused_at":"2026-01-01"}""").isPaused)
         assertFalse(json.decodeFromString(CronJobDto.serializer(), """{"state":"scheduled"}""").isPaused)
     }
+
+    @Test
+    fun `owner_profile is read on cross-profile rows`() {
+        // The server marks aggregated rows read_only and names their profile in
+        // owner_profile (not _profile). The WebUI reads owner_profile ?? profile.
+        val raw = """{"id":"x","owner_profile":"work","read_only":true}"""
+        val job = json.decodeFromString(CronJobDto.serializer(), raw)
+        assertTrue(job.readOnly)
+        assertEquals("work", job.ownerProfile)
+    }
+
+    @Test
+    fun `ownerProfile falls back to the job's own profile`() {
+        val job = json.decodeFromString(CronJobDto.serializer(), """{"profile":"personal"}""")
+        assertEquals("personal", job.ownerProfile)
+    }
 }
 
 class CronRequestTest {
@@ -154,13 +170,12 @@ class CronRequestTest {
     }
 
     @Test
-    fun `a duplicate is created disabled`() {
-        val body = CronJobRequest(
-            schedule = "0 9 * * *",
-            prompt = "p",
-            enabled = false,
-        )
-        val text = json.encodeToString(CronJobRequest.serializer(), body)
+    fun `a duplicate-disable is a separate update, since create ignores enabled`() {
+        // The create handler never reads `enabled`, so a duplicate must be
+        // disabled with a follow-up update or it would silently start running.
+        val body = CronUpdateRequest(jobId = "copy1", enabled = false)
+        val text = json.encodeToString(CronUpdateRequest.serializer(), body)
+        assertTrue(text.contains("\"job_id\":\"copy1\""))
         assertTrue(text.contains("\"enabled\":false"))
     }
 
@@ -208,7 +223,7 @@ class CronDraftTest {
     }
 
     @Test
-    fun `a draft from a job prefers the canonical expression over the display`() {
+    fun `a draft from a job prefers the parseable display over the canonical expression`() {
         val job = CronJobDto(
             name = "n",
             prompt = "p",
@@ -221,7 +236,9 @@ class CronDraftTest {
             skills = listOf("a"),
         )
         val draft = CronJobDraft.from(job)
-        assertEquals("0 9 * * 1", draft.schedule)
+        // Echoing expr back would make the server rebuild the display and
+        // silently rewrite the user's phrasing.
+        assertEquals("every monday 9am", draft.schedule)
         assertEquals(listOf("a"), draft.skills)
     }
 
