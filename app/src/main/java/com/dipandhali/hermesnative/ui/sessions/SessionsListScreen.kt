@@ -23,7 +23,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import com.dipandhali.hermesnative.ui.panels.scheduled.SEGMENT_GAP
+import com.dipandhali.hermesnative.ui.panels.scheduled.SegmentCorner
+import com.dipandhali.hermesnative.ui.panels.scheduled.segmentCornerFor
+import com.dipandhali.hermesnative.ui.panels.scheduled.segmentShape
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -414,11 +418,17 @@ fun SessionsListScreen(
                                 top = 8.dp,
                                 bottom = 24.dp,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            // Seams a hairline apart inside a group; the blank spacer
+                            // items below separate the groups themselves.
+                            verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP),
                         ) {
-                            items(state.sessionsVisible, key = { it.sessionId }) { row ->
+                            itemsIndexed(
+                                state.sessionsVisible,
+                                key = { _, row -> row.sessionId },
+                            ) { index, row ->
                                 SessionCard(
                                     row = row,
+                                    corner = segmentCornerFor(index, state.sessionsVisible.size),
                                     busy = state.busySessionId == row.sessionId,
                                     selectionMode = state.selectionMode,
                                     selected = row.sessionId in state.selected,
@@ -444,6 +454,9 @@ fun SessionsListScreen(
                                 )
                             }
 
+                            // The archived toggle carries its own top padding and is
+                            // centred, so it needs no group spacer of its own — it is
+                            // not a row and must not share the group's seams.
                             item(key = "archived-toggle") {
                                 ArchivedToggle(
                                     total = state.archivedTotal,
@@ -461,9 +474,13 @@ fun SessionsListScreen(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                                     )
                                 }
-                                items(state.archivedRows, key = { "arch-${it.sessionId}" }) { row ->
+                                itemsIndexed(
+                                    state.archivedRows,
+                                    key = { _, row -> "arch-${row.sessionId}" },
+                                ) { index, row ->
                                     SessionCard(
                                         row = row,
+                                        corner = segmentCornerFor(index, state.archivedRows.size),
                                         busy = state.busySessionId == row.sessionId,
                                         selectionMode = false,
                                         selected = false,
@@ -749,6 +766,7 @@ private fun ArchivedToggle(total: Int, showing: Boolean, onToggle: () -> Unit) {
 @Composable
 private fun SessionCard(
     row: SessionRow,
+    corner: SegmentCorner,
     busy: Boolean,
     selectionMode: Boolean,
     selected: Boolean,
@@ -775,14 +793,14 @@ private fun SessionCard(
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
-        shape = MaterialTheme.shapes.large,
+        shape = segmentShape(corner),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
+            .clip(segmentShape(corner))
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 14.dp, bottom = 14.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
