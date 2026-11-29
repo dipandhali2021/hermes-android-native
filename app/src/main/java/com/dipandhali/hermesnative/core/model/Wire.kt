@@ -52,6 +52,8 @@ data class SessionRow(
     @SerialName("source_label") val sourceLabel: String? = null,
     @SerialName("read_only") val readOnly: Boolean = false,
     @SerialName("is_read_only") val isReadOnlyFlag: Boolean = false,
+    @SerialName("project_id") val projectId: String? = null,
+    @SerialName("share_token") val shareToken: String? = null,
 ) {
     /** The label to show: the generated title, else the raw one, else a fallback. */
     val label: String
@@ -72,6 +74,52 @@ data class SessionListResponse(
     @SerialName("server_time") val serverTime: Double? = null,
     @SerialName("webui_session_count") val webuiSessionCount: Int = 0,
     @SerialName("cli_session_count") val cliSessionCount: Int = 0,
+    /** How many archived rows exist, whether or not this response carries them. */
+    @SerialName("archived_count") val archivedCount: Int = 0,
+    @SerialName("archived_limit") val archivedLimit: Int? = null,
+    @SerialName("archived_offset") val archivedOffset: Int? = null,
+)
+
+/**
+ * A sidebar project (the WebUI's session grouping). Rows carry only
+ * `project_id`; the name/colour live in the catalog.
+ */
+@Serializable
+data class ProjectDto(
+    @SerialName("project_id") val projectId: String,
+    val name: String,
+    val color: String? = null,
+    val profile: String? = null,
+    @SerialName("created_at") val createdAt: Double? = null,
+)
+
+@Serializable
+data class ProjectsResponse(
+    val projects: List<ProjectDto> = emptyList(),
+    @SerialName("active_profile") val activeProfile: String? = null,
+)
+
+/** The `{ok, project}` envelope the create/rename endpoints return. */
+@Serializable
+data class ProjectEnvelope(
+    val ok: Boolean = false,
+    val project: ProjectDto? = null,
+)
+
+/** The `{ok, share}` envelope `/api/share/create` returns. */
+@Serializable
+data class ShareDto(
+    val token: String,
+    val url: String,
+    val title: String? = null,
+    @SerialName("message_count") val messageCount: Int = 0,
+    @SerialName("created_at") val createdAt: Double? = null,
+)
+
+@Serializable
+data class ShareResponse(
+    val ok: Boolean = false,
+    val share: ShareDto? = null,
 )
 
 @Serializable

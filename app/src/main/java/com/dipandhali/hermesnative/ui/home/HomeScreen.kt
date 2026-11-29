@@ -249,6 +249,9 @@ fun HomeScreen(
                     composerReset++
                     snackbar.showSnackbar(effect.text)
                 }
+                // Share/export/copy are session-screen actions; Home never
+                // triggers them, so they are inert here rather than unhandled.
+                else -> Unit
             }
         }
     }

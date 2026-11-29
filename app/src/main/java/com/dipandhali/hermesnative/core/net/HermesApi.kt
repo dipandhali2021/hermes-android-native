@@ -36,6 +36,9 @@ import com.dipandhali.hermesnative.core.model.NewSessionResponse
 import com.dipandhali.hermesnative.core.model.ReasoningRequest
 import com.dipandhali.hermesnative.core.model.ReasoningResponse
 import com.dipandhali.hermesnative.core.model.PromptsResponse
+import com.dipandhali.hermesnative.core.model.ProjectEnvelope
+import com.dipandhali.hermesnative.core.model.ProjectsResponse
+import com.dipandhali.hermesnative.core.model.ShareResponse
 import com.dipandhali.hermesnative.core.model.ProfileActiveResponse
 import com.dipandhali.hermesnative.core.model.ProfileCreateRequest
 import com.dipandhali.hermesnative.core.model.ProfileCreateResponse
@@ -122,9 +125,15 @@ class HermesApi(private val client: OkHttpClient) {
     suspend fun sessions(
         baseUrl: String,
         includeArchived: Boolean = false,
+        archivedLimit: Int? = null,
+        archivedOffset: Int? = null,
     ): Result<SessionListResponse> = get(
         baseUrl,
-        "api/sessions" + if (includeArchived) "?include_archived=1" else "",
+        "api/sessions" + buildList {
+            if (includeArchived) add("include_archived=1")
+            if (archivedLimit != null) add("archived_limit=$archivedLimit")
+            if (archivedOffset != null) add("archived_offset=$archivedOffset")
+        }.joinToString(separator = "&", prefix = "?").takeIf { it != "?" }.orEmpty(),
         SessionListResponse.serializer(),
     )
 
@@ -164,6 +173,75 @@ class HermesApi(private val client: OkHttpClient) {
 
     suspend fun deleteSession(baseUrl: String, sessionId: String): Result<Unit> =
         postRaw(baseUrl, "api/session/delete", """{"session_id":${sessionId.jsonString()}}""")
+
+    suspend fun setSessionPinned(baseUrl: String, sessionId: String, pinned: Boolean): Result<Unit> =
+        postRaw(
+            baseUrl,
+            "api/session/pin",
+            """{"session_id":${sessionId.jsonString()},"pinned":$pinned}""",
+        )
+
+    /** Assign a session to a project, or clear it when [projectId] is null. */
+    suspend fun moveSession(baseUrl: String, sessionId: String, projectId: String?): Result<Unit> =
+        postRaw(
+            baseUrl,
+            "api/session/move",
+            """{"session_id":${sessionId.jsonString()},"project_id":${
+                projectId?.jsonString() ?: "null"
+            }}""",
+        )
+
+    suspend fun duplicateSession(baseUrl: String, sessionId: String): Result<Unit> =
+        postRaw(baseUrl, "api/session/duplicate", """{"session_id":${sessionId.jsonString()}}""")
+
+    suspend fun regenerateSessionTitle(baseUrl: String, sessionId: String): Result<Unit> =
+        postRaw(
+            baseUrl,
+            "api/session/title/regenerate",
+            """{"session_id":${sessionId.jsonString()}}""",
+        )
+
+    /** The exported transcript as HTML bytes (the server sends the whole page). */
+    suspend fun exportSessionHtml(baseUrl: String, sessionId: String): Result<ByteArray> =
+        executeBytes(baseUrl, "api/session/export?session_id=${sessionId.urlEncoded()}&format=html") {
+            Request.Builder().url(it).get()
+        }
+
+    suspend fun projects(baseUrl: String): Result<ProjectsResponse> =
+        get(baseUrl, "api/projects", ProjectsResponse.serializer())
+
+    suspend fun createProject(baseUrl: String, name: String, color: String?): Result<ProjectEnvelope> =
+        post(
+            baseUrl,
+            "api/projects/create",
+            """{"name":${name.jsonString()}${color?.let { ",\"color\":${it.jsonString()}" }.orEmpty()}}""",
+            ProjectEnvelope.serializer(),
+        )
+
+    suspend fun renameProject(
+        baseUrl: String,
+        projectId: String,
+        name: String,
+    ): Result<ProjectEnvelope> = post(
+        baseUrl,
+        "api/projects/rename",
+        """{"project_id":${projectId.jsonString()},"name":${name.jsonString()}}""",
+        ProjectEnvelope.serializer(),
+    )
+
+    suspend fun deleteProject(baseUrl: String, projectId: String): Result<Unit> =
+        postRaw(baseUrl, "api/projects/delete", """{"project_id":${projectId.jsonString()}}""")
+
+    suspend fun createShare(baseUrl: String, sessionId: String): Result<ShareResponse> =
+        post(
+            baseUrl,
+            "api/share/create",
+            """{"session_id":${sessionId.jsonString()}}""",
+            ShareResponse.serializer(),
+        )
+
+    suspend fun revokeShare(baseUrl: String, sessionId: String): Result<Unit> =
+        postRaw(baseUrl, "api/share/revoke", """{"session_id":${sessionId.jsonString()}}""")
 
     suspend fun models(baseUrl: String): Result<ModelsResponse> =
         get(baseUrl, "api/models", ModelsResponse.serializer())

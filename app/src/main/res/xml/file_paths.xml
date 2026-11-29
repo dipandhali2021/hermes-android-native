@@ -10,4 +10,6 @@
     <!-- Files-panel "open externally" staging: raw bytes copied from the
          workspace, handed to other apps through a FileProvider URI. -->
     <cache-path name="previews" path="previews/" />
+    <!-- Exported transcripts, handed to the share sheet as text/html. -->
+    <cache-path name="exports" path="exports/" />
 </paths>

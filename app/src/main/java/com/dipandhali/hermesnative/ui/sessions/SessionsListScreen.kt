@@ -1,5 +1,8 @@
 package com.dipandhali.hermesnative.ui.sessions
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,38 +18,57 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Unarchive
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +76,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -80,43 +105,72 @@ fun SessionsListScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var renameTarget by remember { mutableStateOf<SessionRow?>(null) }
     var deleteTarget by remember { mutableStateOf<SessionRow?>(null) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var exportTarget by remember { mutableStateOf<SessionRow?>(null) }
+
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
         viewModel.effects.collect { effect ->
             when (effect) {
                 is SessionsEffect.OpenSession -> onOpenSession(effect.sessionId)
-                is SessionsEffect.OpenSessionAndSend ->
-                    onOpenSession(effect.sessionId)
-                is SessionsEffect.Message -> Unit
+                is SessionsEffect.OpenSessionAndSend -> onOpenSession(effect.sessionId)
+                is SessionsEffect.Message -> {
+                    // The list has no transcript to render into; a snackbar is
+                    // the only place an action's result can land.
+                    snackbar.showSnackbar(effect.text)
+                }
+                is SessionsEffect.CopyText -> {
+                    clipboard.setText(AnnotatedString(effect.text))
+                    snackbar.showSnackbar("Link copied")
+                }
+                is SessionsEffect.ShareText -> shareText(context, effect.text)
+                is SessionsEffect.ShareFile ->
+                    shareFile(context, Uri.parse(effect.uri), effect.title)
             }
         }
     }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Sessions",
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to home",
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
-                    }
-                },
-            )
+            if (state.selectionMode) {
+                SelectionTopBar(
+                    count = state.selected.size,
+                    batchProgress = state.batchProgress,
+                    onCancel = viewModel::exitSelection,
+                    onSelectAll = viewModel::selectAllVisible,
+                    onArchive = viewModel::archiveSelected,
+                    onDelete = viewModel::deleteSelected,
+                )
+            } else {
+                TopAppBar(
+                    title = { Text("Sessions", style = MaterialTheme.typography.titleLarge) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back to home",
+                            )
+                        }
+                    },
+                    actions = {
+                        TextButton(onClick = viewModel::enterSelection) {
+                            Icon(
+                                Icons.Rounded.SelectAll,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text("Select", modifier = Modifier.padding(start = 6.dp))
+                        }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                        }
+                    },
+                )
+            }
         },
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
@@ -165,6 +219,15 @@ fun SessionsListScreen(
                     }
                 }
 
+                // The project grouping. The WebUI uses a chip bar; on a phone a
+                // single button that names the active grouping and opens a sheet
+                // keeps the same power without a horizontal scroller fighting
+                // the list for vertical space.
+                ProjectFilterRow(
+                    label = state.projectFilterLabel(),
+                    onClick = viewModel::openProjectSheet,
+                )
+
                 // The query matched the bucket the user is not looking at.
                 if (state.searchSpansBoth) {
                     Text(
@@ -184,63 +247,167 @@ fun SessionsListScreen(
                     onRefresh = viewModel::refresh,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                when {
-                    state.isLoading -> Box(
-                        Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) { CircularProgressIndicator() }
+                    val listState = rememberLazyListState()
+                    val atArchivedEnd by remember {
+                        derivedStateOf {
+                            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()
+                                ?: return@derivedStateOf false
+                            last.index >= listState.layoutInfo.totalItemsCount - 2
+                        }
+                    }
+                    LaunchedEffect(atArchivedEnd, state.showArchived) {
+                        if (atArchivedEnd && state.showArchived) viewModel.loadMoreArchived()
+                    }
 
-                    state.visible.isEmpty() -> Box(
-                        Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                    when {
+                        state.isLoading && state.sessions.isEmpty() -> Box(
+                            Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) { CircularProgressIndicator() }
+
+                        state.visible.isEmpty() -> Box(
+                            Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = if (state.query.isBlank()) {
+                                        "No conversations yet"
+                                    } else {
+                                        "Nothing matches \"${state.query}\""
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                if (state.query.isBlank()) {
+                                    Text(
+                                        text = "Start one with the + button.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+
+                        else -> LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 12.dp,
+                                end = 12.dp,
+                                top = 8.dp,
+                                bottom = 24.dp,
+                            ),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(
-                                text = if (state.query.isBlank()) {
-                                    "No conversations yet"
-                                } else {
-                                    "Nothing matches \"${state.query}\""
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            if (state.query.isBlank()) {
-                                Text(
-                                    text = "Start one with the + button.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            items(state.visible, key = { it.sessionId }) { row ->
+                                SessionCard(
+                                    row = row,
+                                    busy = state.busySessionId == row.sessionId,
+                                    selectionMode = state.selectionMode,
+                                    selected = row.sessionId in state.selected,
+                                    onClick = {
+                                        if (state.selectionMode) {
+                                            viewModel.toggleSelected(row.sessionId)
+                                        } else {
+                                            viewModel.open(row)
+                                        }
+                                    },
+                                    onToggleSelected = { viewModel.toggleSelected(row.sessionId) },
+                                    onRename = { renameTarget = row },
+                                    onArchive = { viewModel.setArchived(row, true) },
+                                    onRestore = { viewModel.setArchived(row, false) },
+                                    onDelete = { deleteTarget = row },
+                                    onPin = { viewModel.setPinned(row, !row.pinned) },
+                                    onMove = { viewModel.openMoveSheet(row.sessionId) },
+                                    onDuplicate = { viewModel.duplicate(row) },
+                                    onRegenerate = { viewModel.regenerateTitle(row) },
+                                    onCopyLink = { viewModel.copyLink(row) },
+                                    onShare = { viewModel.share(row) },
+                                    onRevokeShare = { viewModel.revokeShare(row) },
+                                    onExport = { exportTarget = row },
                                 )
+                            }
+
+                            item(key = "archived-toggle") {
+                                ArchivedToggle(
+                                    total = state.archivedTotal,
+                                    showing = state.showArchived,
+                                    onToggle = viewModel::toggleArchived,
+                                )
+                            }
+
+                            if (state.showArchived && state.archivedRows.isNotEmpty()) {
+                                item(key = "archived-label") {
+                                    Text(
+                                        text = "Archived",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                    )
+                                }
+                                items(state.archivedRows, key = { "arch-${it.sessionId}" }) { row ->
+                                    SessionCard(
+                                        row = row,
+                                        busy = state.busySessionId == row.sessionId,
+                                        selectionMode = false,
+                                        selected = false,
+                                        archived = true,
+                                        onClick = { viewModel.open(row) },
+                                        onToggleSelected = {},
+                                        onRename = { renameTarget = row },
+                                        onArchive = { viewModel.setArchived(row, true) },
+                                        onRestore = { viewModel.setArchived(row, false) },
+                                        onDelete = { deleteTarget = row },
+                                        onPin = { viewModel.setPinned(row, !row.pinned) },
+                                        onMove = { viewModel.openMoveSheet(row.sessionId) },
+                                        onDuplicate = { viewModel.duplicate(row) },
+                                        onRegenerate = { viewModel.regenerateTitle(row) },
+                                        onCopyLink = { viewModel.copyLink(row) },
+                                        onShare = { viewModel.share(row) },
+                                        onRevokeShare = { viewModel.revokeShare(row) },
+                                        onExport = { exportTarget = row },
+                                    )
+                                }
+                                if (state.archivedLoading) {
+                                    item(key = "archived-loading") {
+                                        Box(
+                                            Modifier.fillMaxWidth().padding(16.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) { CircularProgressIndicator(modifier = Modifier.size(24.dp)) }
+                                    }
+                                }
                             }
                         }
                     }
-
-                    else -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
-                            top = 8.dp,
-                            bottom = 24.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(state.visible, key = { it.sessionId }) { row ->
-                            SessionCard(
-                                row = row,
-                                onClick = { viewModel.open(row) },
-                                onRename = { renameTarget = row },
-                                onArchive = { viewModel.setArchived(row, true) },
-                                onDelete = { deleteTarget = row },
-                            )
-                        }
-                    }
-                }
                 }
             }
-
         }
+    }
+
+    if (state.projectSheetOpen) {
+        ProjectsSheet(
+            projects = state.projects,
+            activeProjectId = state.activeProjectId,
+            unassignedCount = state.unassignedCount,
+            moveMode = state.moveTargetSessionId != null,
+            busy = state.projectBusy,
+            onSelect = { selection ->
+                val moving = state.moveTargetSessionId
+                if (moving != null) {
+                    // "" is the Unassigned sentinel: moving there clears the id.
+                    viewModel.moveSession(moving, selection?.takeIf { it.isNotEmpty() })
+                } else {
+                    viewModel.selectProjectFilter(selection)
+                }
+            },
+            onCreate = viewModel::createProject,
+            onRename = viewModel::renameProject,
+            onDelete = viewModel::deleteProject,
+            onDismiss = viewModel::closeProjectSheet,
+        )
     }
 
     renameTarget?.let { target ->
@@ -270,21 +437,159 @@ fun SessionsListScreen(
             },
         )
     }
+
+    exportTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { exportTarget = null },
+            title = { Text("Export as HTML?") },
+            text = { Text("\"${target.label}\" will be saved and offered to the share sheet.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.exportHtml(target)
+                    exportTarget = null
+                }) { Text("Export") }
+            },
+            dismissButton = {
+                TextButton(onClick = { exportTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+/** The contextual bar shown while rows are selected for a batch action. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectionTopBar(
+    count: Int,
+    batchProgress: Pair<Int, Int>?,
+    onCancel: () -> Unit,
+    onSelectAll: () -> Unit,
+    onArchive: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column {
+        TopAppBar(
+            title = { Text(if (count == 0) "Select sessions" else "$count selected") },
+            navigationIcon = {
+                IconButton(onClick = onCancel) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Cancel selection")
+                }
+            },
+            actions = {
+                IconButton(onClick = onSelectAll) {
+                    Icon(Icons.Rounded.SelectAll, contentDescription = "Select all")
+                }
+                IconButton(onClick = onArchive, enabled = count > 0) {
+                    Icon(Icons.Rounded.Archive, contentDescription = "Archive selected")
+                }
+                IconButton(onClick = onDelete, enabled = count > 0) {
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete selected")
+                }
+            },
+        )
+        // A batch is N sequential requests; the bar shows how far it has got.
+        batchProgress?.let { (done, total) ->
+            LinearProgressIndicator(
+                progress = { if (total == 0) 0f else done.toFloat() / total },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** The project filter button: names the active grouping and opens the sheet. */
+@Composable
+private fun ProjectFilterRow(label: String, onClick: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.FolderOpen,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** `Show N archived` / `Hide archived`, matching the WebUI's toggle. */
+@Composable
+private fun ArchivedToggle(total: Int, showing: Boolean, onToggle: () -> Unit) {
+    if (total <= 0 && !showing) return
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        TextButton(onClick = onToggle) {
+            Icon(
+                imageVector = if (showing) Icons.Rounded.Unarchive else Icons.Rounded.Archive,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = if (showing) "Hide archived" else "Show $total archived",
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
+    }
 }
 
 /** A session as a full-width card, which is what a full-screen list affords. */
 @Composable
 private fun SessionCard(
     row: SessionRow,
+    busy: Boolean,
+    selectionMode: Boolean,
+    selected: Boolean,
     onClick: () -> Unit,
+    onToggleSelected: () -> Unit,
     onRename: () -> Unit,
     onArchive: () -> Unit,
+    onRestore: () -> Unit,
     onDelete: () -> Unit,
+    onPin: () -> Unit,
+    onMove: () -> Unit,
+    onDuplicate: () -> Unit,
+    onRegenerate: () -> Unit,
+    onCopyLink: () -> Unit,
+    onShare: () -> Unit,
+    onRevokeShare: () -> Unit,
+    onExport: () -> Unit,
+    archived: Boolean = false,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (archived) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
         shape = MaterialTheme.shapes.large,
         modifier = Modifier
             .fillMaxWidth()
@@ -296,6 +601,9 @@ private fun SessionCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (selectionMode) {
+                Checkbox(checked = selected, onCheckedChange = { onToggleSelected() })
+            }
             Column(
                 modifier = Modifier.weight(1f).widthIn(min = 0.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -343,6 +651,7 @@ private fun SessionCard(
                     }
                     Text(
                         text = buildString {
+                            if (archived) append("Archived · ")
                             if (row.isStreaming) append("Replying · ")
                             append(relativeTime(row.sortTime))
                             row.model?.let { append(" · $it") }
@@ -356,54 +665,138 @@ private fun SessionCard(
                 }
             }
 
-            // A read-only session (subagent / imported agent) opens but cannot be
-            // renamed, archived or deleted; the menu is withheld rather than
-            // shown with dead items.
-            if (!row.isReadOnly) {
-            Box {
-                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Session actions",
-                        modifier = Modifier.size(20.dp),
+            if (busy) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+            } else if (!selectionMode && !row.isReadOnly) {
+                // A read-only session (subagent / imported agent) opens but cannot
+                // be modified; the menu is withheld rather than shown with dead
+                // items.
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Session actions",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    SessionActionsMenu(
+                        row = row,
+                        archived = archived,
+                        expanded = menuOpen,
+                        onDismiss = { menuOpen = false },
+                        onRename = onRename,
+                        onArchive = onArchive,
+                        onRestore = onRestore,
+                        onDelete = onDelete,
+                        onPin = onPin,
+                        onMove = onMove,
+                        onDuplicate = onDuplicate,
+                        onRegenerate = onRegenerate,
+                        onCopyLink = onCopyLink,
+                        onShare = onShare,
+                        onRevokeShare = onRevokeShare,
+                        onExport = onExport,
                     )
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Rename") },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Edit, contentDescription = null, Modifier.size(18.dp))
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onRename()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Archive") },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Archive, contentDescription = null, Modifier.size(18.dp))
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onArchive()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Delete") },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Delete, contentDescription = null, Modifier.size(18.dp))
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onDelete()
-                        },
-                    )
-                }
-            }
             }
         }
     }
+}
+
+/**
+ * The ten row actions the WebUI offers. Grouped with dividers: session actions
+ * first, then the two that reach outside the app (share, export).
+ */
+@Composable
+private fun SessionActionsMenu(
+    row: SessionRow,
+    archived: Boolean,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onRename: () -> Unit,
+    onArchive: () -> Unit,
+    onRestore: () -> Unit,
+    onDelete: () -> Unit,
+    onPin: () -> Unit,
+    onMove: () -> Unit,
+    onDuplicate: () -> Unit,
+    onRegenerate: () -> Unit,
+    onCopyLink: () -> Unit,
+    onShare: () -> Unit,
+    onRevokeShare: () -> Unit,
+    onExport: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        ActionItem("Rename", Icons.Rounded.Edit, onDismiss, onRename)
+        if (archived) {
+            ActionItem("Restore", Icons.Rounded.Unarchive, onDismiss, onRestore)
+        } else {
+            ActionItem("Archive", Icons.Rounded.Archive, onDismiss, onArchive)
+        }
+        ActionItem(
+            if (row.pinned) "Unpin" else "Pin",
+            Icons.Rounded.PushPin,
+            onDismiss,
+            onPin,
+        )
+        ActionItem("Move to project", Icons.Rounded.DriveFileMove, onDismiss, onMove)
+        ActionItem("Duplicate", Icons.Rounded.ContentCopy, onDismiss, onDuplicate)
+        ActionItem("Regenerate title", Icons.Rounded.Refresh, onDismiss, onRegenerate)
+        HorizontalDivider()
+        ActionItem("Copy link", Icons.Rounded.ContentCut, onDismiss, onCopyLink)
+        ActionItem("Share", Icons.Rounded.Sync, onDismiss, onShare)
+        if (row.shareToken != null) {
+            ActionItem("Revoke share", Icons.Rounded.Close, onDismiss, onRevokeShare)
+        }
+        ActionItem("Export as HTML", Icons.Rounded.FileDownload, onDismiss, onExport)
+        HorizontalDivider()
+        ActionItem("Delete", Icons.Rounded.Delete, onDismiss, onDelete)
+    }
+}
+
+@Composable
+private fun ActionItem(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onDismiss: () -> Unit,
+    action: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        onClick = {
+            onDismiss()
+            action()
+        },
+    )
+}
+
+/** The label the project filter button shows for the current selection. */
+private fun SessionsUiState.projectFilterLabel(): String = when (val f = projectFilter) {
+    ProjectFilter.All -> "All sessions"
+    ProjectFilter.Unassigned -> "Unassigned"
+    is ProjectFilter.Project -> projects.firstOrNull { it.projectId == f.projectId }?.name
+        ?: "Project"
+}
+
+/** Hands a plain-text payload (a share link) to the system share sheet. */
+private fun shareText(context: Context, text: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(intent, "Share link"))
+}
+
+/** Hands an exported HTML file to the system share sheet as a readable URI. */
+private fun shareFile(context: Context, uri: Uri, title: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/html"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, title)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Share transcript"))
 }
 
 /** Compact relative time — "just now", "4h", "3d" — matching the list's density. */

@@ -10,6 +10,13 @@ import com.dipandhali.hermesnative.data.settings.ServerState
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** One `/api/sessions` response, split into the live and archived buckets. */
+data class SessionPage(
+    val rows: List<SessionRow>,
+    val archived: List<SessionRow> = emptyList(),
+    val archivedCount: Int = 0,
+)
+
 /**
  * Session list and lifecycle.
  *
@@ -23,14 +30,34 @@ class SessionRepository @Inject constructor(
 ) {
 
     /** Most recent first; pinned sessions float to the top. */
-    suspend fun list(includeArchived: Boolean = false): Result<List<SessionRow>> {
+    suspend fun list(includeArchived: Boolean = false): Result<List<SessionRow>> =
+        listPage(includeArchived = includeArchived).map { it.rows }
+
+    /**
+     * The paged variant: the archived bucket is server-paged, the live rows are
+     * returned whole. Callers that only need the live list use [list].
+     */
+    suspend fun listPage(
+        includeArchived: Boolean = false,
+        archivedLimit: Int? = null,
+        archivedOffset: Int? = null,
+    ): Result<SessionPage> {
         val baseUrl = serverState.currentBaseUrl
             ?: return Result.failure(ApiException(DataError.NotHermes))
-        return api.sessions(baseUrl, includeArchived).mapCatching { response ->
-            response.sessions.sortedWith(
-                compareByDescending<SessionRow> { it.pinned }.thenByDescending { it.sortTime },
-            )
-        }
+        return api.sessions(baseUrl, includeArchived, archivedLimit, archivedOffset)
+            .mapCatching { response ->
+                val ordered = response.sessions.sortedWith(
+                    compareByDescending<SessionRow> { it.pinned }.thenByDescending { it.sortTime },
+                )
+                // The server may return archived rows inline when asked; split
+                // them so the screen can keep the live list and the archived
+                // section separate without a second request.
+                SessionPage(
+                    rows = ordered.filterNot { it.archived },
+                    archived = ordered.filter { it.archived },
+                    archivedCount = response.archivedCount,
+                )
+            }
     }
 
     /**
@@ -70,6 +97,38 @@ class SessionRepository @Inject constructor(
         val baseUrl = serverState.currentBaseUrl
             ?: return Result.failure(ApiException(DataError.NotHermes))
         return api.deleteSession(baseUrl, sessionId)
+    }
+
+    suspend fun setPinned(sessionId: String, pinned: Boolean): Result<Unit> {
+        val baseUrl = serverState.currentBaseUrl
+            ?: return Result.failure(ApiException(DataError.NotHermes))
+        return api.setSessionPinned(baseUrl, sessionId, pinned)
+    }
+
+    /** Assign to a project, or clear with a null id. */
+    suspend fun moveToProject(sessionId: String, projectId: String?): Result<Unit> {
+        val baseUrl = serverState.currentBaseUrl
+            ?: return Result.failure(ApiException(DataError.NotHermes))
+        return api.moveSession(baseUrl, sessionId, projectId)
+    }
+
+    suspend fun duplicate(sessionId: String): Result<Unit> {
+        val baseUrl = serverState.currentBaseUrl
+            ?: return Result.failure(ApiException(DataError.NotHermes))
+        return api.duplicateSession(baseUrl, sessionId)
+    }
+
+    suspend fun regenerateTitle(sessionId: String): Result<Unit> {
+        val baseUrl = serverState.currentBaseUrl
+            ?: return Result.failure(ApiException(DataError.NotHermes))
+        return api.regenerateSessionTitle(baseUrl, sessionId)
+    }
+
+    /** The exported HTML transcript. */
+    suspend fun exportHtml(sessionId: String): Result<ByteArray> {
+        val baseUrl = serverState.currentBaseUrl
+            ?: return Result.failure(ApiException(DataError.NotHermes))
+        return api.exportSessionHtml(baseUrl, sessionId)
     }
 
     /** Models available on the server, for the picker. */
