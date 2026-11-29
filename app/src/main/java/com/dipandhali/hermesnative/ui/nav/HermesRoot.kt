@@ -1,6 +1,15 @@
 package com.dipandhali.hermesnative.ui.nav
 
 import android.net.Uri
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -8,6 +17,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
@@ -23,8 +34,14 @@ import com.dipandhali.hermesnative.ui.files.FilesScreen
 import com.dipandhali.hermesnative.ui.panels.PanelKind
 import com.dipandhali.hermesnative.ui.panels.PanelScreen
 import com.dipandhali.hermesnative.ui.home.HomeScreen
+import com.dipandhali.hermesnative.ui.kanban.KanbanBoardScreen
+import com.dipandhali.hermesnative.ui.kanban.KanbanBoardsScreen
+import com.dipandhali.hermesnative.ui.kanban.KanbanDetailScreen
+import com.dipandhali.hermesnative.ui.kanban.KanbanEditorScreen
+import com.dipandhali.hermesnative.ui.kanban.KanbanLogScreen
 import com.dipandhali.hermesnative.ui.sessions.SessionsListScreen
 import com.dipandhali.hermesnative.ui.settings.SettingsScreen
+import com.dipandhali.hermesnative.ui.theme.HermesMotion
 import com.dipandhali.hermesnative.ui.theme.HermesNativeTheme
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -45,6 +62,32 @@ object Routes {
     /** Panel routes double as the FAB-menu destination, one per panel kind. */
     const val PANEL = "panel"
     fun panel(kind: PanelKind): String = "$PANEL/${kind.name}"
+
+    /** The full-screen board. The ViewModel owns the remembered board slug. */
+    const val KANBAN = "kanban"
+
+    /** One task, with the board and event cursor it was opened against. */
+    const val KANBAN_TASK = "kanban/task"
+    fun kanbanTask(taskId: String, board: String, cursor: Long): String =
+        "$KANBAN_TASK/${Uri.encode(taskId)}?board=${Uri.encode(board)}&cursor=$cursor"
+
+    /** The task-level worker log, pinned to the same board as the detail. */
+    fun kanbanLog(taskId: String, board: String): String =
+        "$KANBAN_TASK/${Uri.encode(taskId)}/log?board=${Uri.encode(board)}"
+
+    /** Create a task; the board and starting column ride in the query. */
+    const val KANBAN_NEW = "kanban/new"
+    fun kanbanNew(board: String, status: String): String =
+        "$KANBAN_NEW?board=${Uri.encode(board)}&status=${Uri.encode(status)}"
+
+    /** Edit a task without making status editable. */
+    fun kanbanEdit(taskId: String, board: String): String =
+        "$KANBAN_TASK/${Uri.encode(taskId)}/edit?board=${Uri.encode(board)}"
+
+    /** Board management lives outside the board-scoped task routes. */
+    const val KANBAN_BOARD_NEW = "kanban/board/new"
+    fun kanbanBoardSettings(slug: String): String =
+        "kanban/board/${Uri.encode(slug)}/settings"
 
     const val CHAT = "chat"
 
@@ -133,9 +176,37 @@ fun HermesRoot(viewModel: RootViewModel = hiltViewModel()) {
     }
 }
 
+private fun kanbanSharedAxisEnter(rise: Int): EnterTransition =
+    fadeIn(animationSpec = HermesMotion.effects()) +
+        scaleIn(
+            animationSpec = HermesMotion.spatial(),
+            initialScale = 0.98f,
+        ) +
+        slideInVertically(animationSpec = HermesMotion.spatial()) { rise }
+
+private fun kanbanFade(): ExitTransition =
+    fadeOut(animationSpec = HermesMotion.effects())
+
+private fun kanbanFromStartEnter(): EnterTransition =
+    slideInHorizontally(animationSpec = HermesMotion.spatial()) { it } +
+        fadeIn(animationSpec = HermesMotion.effects())
+
+private fun kanbanToStartExit(): ExitTransition =
+    slideOutHorizontally(animationSpec = HermesMotion.spatial()) { it } +
+        fadeOut(animationSpec = HermesMotion.effects())
+
+private fun kanbanFromBottomEnter(): EnterTransition =
+    slideInVertically(animationSpec = HermesMotion.spatial()) { it } +
+        fadeIn(animationSpec = HermesMotion.effects())
+
+private fun kanbanToBottomExit(): ExitTransition =
+    slideOutVertically(animationSpec = HermesMotion.spatial()) { it } +
+        fadeOut(animationSpec = HermesMotion.effects())
+
 @Composable
 private fun HermesNavHost(startDestination: String) {
     val navController = rememberNavController()
+    val rise = with(LocalDensity.current) { 8.dp.roundToPx() }
 
     NavHost(
         navController = navController,
@@ -162,6 +233,194 @@ private fun HermesNavHost(startDestination: String) {
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 onOpenPanel = { kind -> navController.navigate(Routes.panel(kind)) },
             )
+        }
+
+        composable(
+            route = Routes.KANBAN,
+            enterTransition = { fadeIn(animationSpec = HermesMotion.effects()) },
+            exitTransition = { kanbanFade() },
+            popEnterTransition = { fadeIn(animationSpec = HermesMotion.effects()) },
+            popExitTransition = { kanbanFade() },
+        ) {
+            KanbanBoardScreen(
+                onBack = { navController.popBackStack() },
+                onOpenTask = { taskId, board, cursor ->
+                    navController.navigate(Routes.kanbanTask(taskId, board, cursor))
+                },
+                onOpenConnect = {
+                    navController.navigate(Routes.CONNECT) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+                onCreateTask = { board, status ->
+                    navController.navigate(Routes.kanbanNew(board, status))
+                },
+                onOpenNewBoard = {
+                    navController.navigate(Routes.KANBAN_BOARD_NEW)
+                },
+                onOpenBoardSettings = { board ->
+                    navController.navigate(Routes.kanbanBoardSettings(board.slug))
+                },
+            )
+        }
+
+        composable(Routes.KANBAN_BOARD_NEW) {
+            KanbanBoardsScreen(
+                onClose = { navController.popBackStack() },
+                onDone = {
+                    if (!navController.popBackStack(Routes.KANBAN, inclusive = false)) {
+                        navController.popBackStack()
+                    }
+                },
+                onOpenConnect = {
+                    navController.navigate(Routes.CONNECT) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(
+            route = "kanban/board/{slug}/settings",
+            arguments = listOf(
+                navArgument("slug") { type = NavType.StringType },
+            ),
+        ) {
+            KanbanBoardsScreen(
+                onClose = { navController.popBackStack() },
+                onDone = {
+                    if (!navController.popBackStack(Routes.KANBAN, inclusive = false)) {
+                        navController.popBackStack()
+                    }
+                },
+                onOpenConnect = {
+                    navController.navigate(Routes.CONNECT) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(
+            route = "${Routes.KANBAN_TASK}/{taskId}?board={board}&cursor={cursor}",
+            arguments = listOf(
+                navArgument("taskId") { type = NavType.StringType },
+                navArgument("board") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("cursor") {
+                    type = NavType.LongType
+                    defaultValue = 0L
+                },
+            ),
+            enterTransition = { kanbanSharedAxisEnter(rise) },
+            exitTransition = { kanbanFade() },
+            popEnterTransition = { kanbanSharedAxisEnter(rise) },
+            popExitTransition = { kanbanFade() },
+        ) { entry ->
+            KanbanDetailScreen(
+                boardSlug = entry.arguments?.getString("board").orEmpty(),
+                onBack = { navController.popBackStack() },
+                onOpenTask = { taskId, board, cursor ->
+                    navController.navigate(Routes.kanbanTask(taskId, board, cursor))
+                },
+                onOpenConnect = {
+                    navController.navigate(Routes.CONNECT) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+                onOpenLog = { taskId, board ->
+                    navController.navigate(Routes.kanbanLog(taskId, board))
+                },
+                onEdit = { taskId, board ->
+                    navController.navigate(Routes.kanbanEdit(taskId, board))
+                },
+            )
+        }
+
+        composable(
+            route = "${Routes.KANBAN_NEW}?board={board}&status={status}",
+            arguments = listOf(
+                navArgument("board") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("status") {
+                    type = NavType.StringType
+                    defaultValue = "ready"
+                },
+            ),
+            enterTransition = { kanbanFromBottomEnter() },
+            exitTransition = { kanbanToBottomExit() },
+            popEnterTransition = { kanbanFromBottomEnter() },
+            popExitTransition = { kanbanToBottomExit() },
+        ) {
+            KanbanEditorScreen(
+                onClose = { navController.popBackStack() },
+                onCreated = { taskId, actualStatus, requestedStatus, followUpError ->
+                    val board = navController.previousBackStackEntry
+                    if (board?.destination?.route == Routes.KANBAN) {
+                        board.savedStateHandle["created_task_id"] = taskId
+                        board.savedStateHandle["created_task_status"] = actualStatus
+                        board.savedStateHandle["created_requested_status"] = requestedStatus
+                        board.savedStateHandle["created_unreadable"] = taskId == null
+                        board.savedStateHandle["created_follow_up_error"] = followUpError
+                    }
+                    if (!navController.popBackStack(Routes.KANBAN, inclusive = false)) {
+                        navController.popBackStack()
+                    }
+                },
+                onSaved = { navController.popBackStack() },
+                onOpenConnect = {
+                    navController.navigate(Routes.CONNECT) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(
+            route = "${Routes.KANBAN_TASK}/{taskId}/edit?board={board}",
+            arguments = listOf(
+                navArgument("taskId") { type = NavType.StringType },
+                navArgument("board") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+            ),
+            enterTransition = { kanbanFromStartEnter() },
+            exitTransition = { kanbanToStartExit() },
+            popEnterTransition = { kanbanFromStartEnter() },
+            popExitTransition = { kanbanToStartExit() },
+        ) {
+            KanbanEditorScreen(
+                onClose = { navController.popBackStack() },
+                onCreated = { _, _, _, _ -> navController.popBackStack() },
+                onSaved = { navController.popBackStack() },
+                onOpenConnect = {
+                    navController.navigate(Routes.CONNECT) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(
+            route = "${Routes.KANBAN_TASK}/{taskId}/log?board={board}",
+            arguments = listOf(
+                navArgument("taskId") { type = NavType.StringType },
+                navArgument("board") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+            ),
+            enterTransition = { kanbanFromStartEnter() },
+            exitTransition = { kanbanToStartExit() },
+            popEnterTransition = { kanbanFromStartEnter() },
+            popExitTransition = { kanbanToStartExit() },
+        ) {
+            KanbanLogScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.SESSIONS) {
@@ -255,7 +514,30 @@ private fun HermesNavHost(startDestination: String) {
             val kind = entry.arguments?.getString("kind")
                 ?.let { runCatching { PanelKind.valueOf(it) }.getOrNull() }
                 ?: PanelKind.SKILLS
-            PanelScreen(kind = kind, onBack = { navController.popBackStack() })
+            if (kind == PanelKind.KANBAN) {
+                KanbanBoardScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenTask = { taskId, board, cursor ->
+                        navController.navigate(Routes.kanbanTask(taskId, board, cursor))
+                    },
+                    onOpenConnect = {
+                        navController.navigate(Routes.CONNECT) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    },
+                    onCreateTask = { board, status ->
+                        navController.navigate(Routes.kanbanNew(board, status))
+                    },
+                    onOpenNewBoard = {
+                        navController.navigate(Routes.KANBAN_BOARD_NEW)
+                    },
+                    onOpenBoardSettings = { board ->
+                        navController.navigate(Routes.kanbanBoardSettings(board.slug))
+                    },
+                )
+            } else {
+                PanelScreen(kind = kind, onBack = { navController.popBackStack() })
+            }
         }
 
         composable(
