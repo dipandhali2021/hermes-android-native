@@ -1,0 +1,585 @@
+package com.dipandhali.hermesnative.ui.panels.scheduled
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.dipandhali.hermesnative.core.model.CronJobDto
+import com.dipandhali.hermesnative.core.model.DeliveryOptionDto
+import com.dipandhali.hermesnative.core.model.ModelGroupDto
+import com.dipandhali.hermesnative.core.model.ProfileDto
+import com.dipandhali.hermesnative.core.model.SkillDto
+
+/**
+ * Create or edit a scheduled job.
+ *
+ * The schedule is preset-first: a plain user picks "Weekly" and a time, and the
+ * form writes the cron expression for them; the expression stays visible so the
+ * cron-literate can confirm it. "Custom" reveals the raw field, and the one-shot
+ * warning fires while typing a bare duration like `30m`, which the server would
+ * accept and then delete its job after — the single most surprising thing about
+ * this API, and worth an inline warning rather than a silent surprise.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun JobFormSheet(
+    editing: CronJobDto?,
+    initial: CronJobDraft,
+    loading: Boolean,
+    saving: Boolean,
+    error: String?,
+    deliverOptions: List<DeliveryOptionDto>,
+    profiles: List<ProfileDto>,
+    modelGroups: List<ModelGroupDto>,
+    skills: List<SkillDto>,
+    onDismiss: () -> Unit,
+    onSave: (CronJobDraft) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var name by remember(initial) { mutableStateOf(initial.name) }
+    var schedule by remember(initial) { mutableStateOf(initial.schedule) }
+    var prompt by remember(initial) { mutableStateOf(initial.prompt) }
+    var deliver by remember(initial) { mutableStateOf(initial.deliver) }
+    var profile by remember(initial) { mutableStateOf(initial.profile) }
+    var model by remember(initial) { mutableStateOf(initial.model) }
+    var provider by remember(initial) { mutableStateOf(initial.provider) }
+    var toastNotifications by remember(initial) { mutableStateOf(initial.toastNotifications) }
+    var badgeNotifications by remember(initial) { mutableStateOf(initial.badgeNotifications) }
+    var selectedSkills by remember(initial) { mutableStateOf(initial.skills) }
+
+    var preset by remember(initial) {
+        mutableStateOf(SchedulePresets.presetIdFor(initial.schedule))
+    }
+    var values by remember(initial) {
+        mutableStateOf(SchedulePresets.detect(initial.schedule).second ?: ScheduleValues())
+    }
+    var showTimePicker by remember { mutableStateOf(false) }
+
+    // Keep the raw expression in step with the preset controls; editing a custom
+    // expression leaves it alone.
+    LaunchedEffect(preset, values) {
+        if (preset != SchedulePreset.CUSTOM) {
+            schedule = preset.expression(values)
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 700.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (editing != null) "Edit task" else "New task",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                if (saving) {
+                    CircularProgressIndicator(Modifier.size(20.dp))
+                } else {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Cancel")
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        onSave(
+                            CronJobDraft(
+                                name = name,
+                                schedule = schedule.trim(),
+                                prompt = prompt.trim(),
+                                deliver = deliver,
+                                profile = profile,
+                                skills = selectedSkills,
+                                model = model,
+                                provider = provider,
+                                toastNotifications = toastNotifications,
+                                badgeNotifications = badgeNotifications,
+                            ),
+                        )
+                    },
+                    enabled = !saving,
+                ) {
+                    Icon(Icons.Rounded.Check, contentDescription = "Save")
+                }
+            }
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Name (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (editing?.isScriptJob == true) {
+                ScriptBanner()
+            }
+
+            ScheduleEditor(
+                preset = preset,
+                onPresetChange = { preset = it },
+                values = values,
+                onValuesChange = { values = it },
+                schedule = schedule,
+                onScheduleChange = { schedule = it },
+                onPickTime = { showTimePicker = true },
+            )
+
+            if (editing?.isScriptJob != true) {
+                OutlinedTextField(
+                    value = prompt,
+                    onValueChange = { prompt = it },
+                    label = { Text("Prompt") },
+                    placeholder = { Text("Must be self-contained") },
+                    minLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            DropdownField(
+                label = "Deliver output to",
+                value = deliver,
+                options = deliverOptions.map { it.value.orEmpty() to it.displayLabel },
+                onSelect = { deliver = it },
+            )
+
+            DropdownField(
+                label = "Profile",
+                value = profile.orEmpty(),
+                options = listOf("" to "Server default") +
+                    profiles.map { p -> (p.name.orEmpty()) to p.label },
+                onSelect = { profile = it.ifBlank { null } },
+            )
+
+            ModelField(
+                model = model,
+                provider = provider,
+                groups = modelGroups,
+                enabled = editing?.isScriptJob != true,
+                onSelect = { m, p -> model = m; provider = p },
+            )
+
+            if (editing?.isScriptJob != true && skills.isNotEmpty()) {
+                SkillPicker(
+                    all = skills.mapNotNull { it.name },
+                    selected = selectedSkills,
+                    onChange = { selectedSkills = it },
+                )
+            }
+
+            ToggleRow(
+                label = "Completion toasts",
+                hint = "Show a toast when this task finishes.",
+                checked = toastNotifications,
+                onChange = { toastNotifications = it },
+            )
+            ToggleRow(
+                label = "Tasks badge",
+                hint = "Count this job's completions in the Tasks badge. "
+                    + "Turn off for high-frequency silent jobs.",
+                checked = badgeNotifications,
+                onChange = { badgeNotifications = it },
+            )
+
+            if (error != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    if (showTimePicker) {
+        val timeState = rememberTimePickerState(
+            initialHour = values.hour,
+            initialMinute = values.minute,
+            is24Hour = true,
+        )
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    values = values.copy(hour = timeState.hour, minute = timeState.minute)
+                    showTimePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
+            text = { TimePicker(state = timeState) },
+        )
+    }
+}
+
+/**
+ * The preset selector plus the controls it reveals, and the live expression.
+ *
+ * The expression line is always shown (custom or not) so the mapping from
+ * "Weekly · Monday · 09:00" to `0 9 * * 1` is learnable rather than magic.
+ */
+@Composable
+private fun ScheduleEditor(
+    preset: SchedulePreset,
+    onPresetChange: (SchedulePreset) -> Unit,
+    values: ScheduleValues,
+    onValuesChange: (ScheduleValues) -> Unit,
+    schedule: String,
+    onScheduleChange: (String) -> Unit,
+    onPickTime: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        DropdownField(
+            label = "Schedule",
+            value = preset.name,
+            options = SchedulePreset.entries.map { it.name to it.label },
+            onSelect = { id -> onPresetChange(SchedulePreset.valueOf(id)) },
+        )
+
+        val fields = preset.fields
+        if (ScheduleField.WEEKDAY in fields) {
+            DropdownField(
+                label = "Day of week",
+                value = values.weekday.toString(),
+                options = WEEKDAYS.map { it.first.toString() to it.second },
+                onSelect = { v -> onValuesChange(values.copy(weekday = v.toInt())) },
+            )
+        }
+        if (ScheduleField.MONTH_DAY in fields) {
+            DropdownField(
+                label = "Day of month",
+                value = values.monthDay.toString(),
+                options = (1..31).map { it.toString() to it.toString() },
+                onSelect = { v -> onValuesChange(values.copy(monthDay = v.toInt())) },
+            )
+        }
+        if (ScheduleField.TIME in fields) {
+            val label = "%02d:%02d".format(values.hour, values.minute)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = MaterialTheme.shapes.medium,
+                onClick = onPickTime,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Time", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Text(text = label, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        if (ScheduleField.MINUTE in fields) {
+            val minutes = (0 until 60 step 5).map { it.toString() to "%02d".format(it) }
+            DropdownField(
+                label = "Minute past the hour",
+                value = values.minute.toString(),
+                options = minutes,
+                onSelect = { v -> onValuesChange(values.copy(minute = v.toInt())) },
+            )
+        }
+
+        if (preset == SchedulePreset.CUSTOM) {
+            OutlinedTextField(
+                value = schedule,
+                onValueChange = onScheduleChange,
+                label = { Text("Cron expression") },
+                placeholder = { Text("0 9 * * *  —  every 1h  —  @daily") },
+                singleLine = true,
+                supportingText = { Text("A cron expression or shorthand like 'every 1h'.") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (scheduleKindOf(schedule) == ScheduleKind.ONCE) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Duration forms like '30m' run once and are removed after running. "
+                            + "Use 'every 30m' to keep a recurring job.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = schedule,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+            Text(
+                text = "Time is server time; tasks run server-side.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScriptBanner() {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Script task", style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = "Runs a script on schedule — stdout is delivered to the target. "
+                    + "No agent, prompt, or skills. The script is fixed and cannot be edited here.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+/** A labelled read-only field that opens a menu; the M3 exposed-dropdown shape. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DropdownField(
+    label: String,
+    value: String,
+    options: List<Pair<String, String>>,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.first == value }?.second
+        ?: options.firstOrNull()?.second.orEmpty()
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+    ) {
+        OutlinedTextField(
+            value = selectedLabel,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { (id, text) ->
+                DropdownMenuItem(
+                    text = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    onClick = {
+                        onSelect(id)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** The grouped model picker, with "Default" to clear the pin. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModelField(
+    model: String?,
+    provider: String?,
+    groups: List<ModelGroupDto>,
+    enabled: Boolean,
+    onSelect: (String?, String?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val options = remember(groups) {
+        buildList {
+            add(ModelOption(null, null, "Default (use profile default)"))
+            groups.forEach { group ->
+                (group.models + group.extraModels).forEach { m ->
+                    val id = m.id ?: return@forEach
+                    add(ModelOption(id, group.providerId ?: m.provider, m.displayLabel))
+                }
+            }
+        }
+    }
+    val selected = options.firstOrNull { it.id == model } ?: options.first()
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { if (enabled) expanded = it },
+    ) {
+        OutlinedTextField(
+            value = if (model == null) selected.label else listOfNotNull(provider, selected.label).joinToString(" · "),
+            onValueChange = {},
+            readOnly = true,
+            enabled = enabled,
+            label = { Text("Model") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    onClick = {
+                        onSelect(option.id, option.provider)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+private data class ModelOption(val id: String?, val provider: String?, val label: String)
+
+/** A searchable multi-select over the server's skills. */
+@Composable
+private fun SkillPicker(
+    all: List<String>,
+    selected: List<String>,
+    onChange: (List<String>) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Skills", style = MaterialTheme.typography.labelMedium)
+        if (selected.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                selected.take(6).forEach { name ->
+                    FilterChip(
+                        selected = true,
+                        onClick = { onChange(selected - name) },
+                        label = { Text(name, maxLines = 1) },
+                        trailingIcon = { Icon(Icons.Rounded.Close, null, Modifier.size(14.dp)) },
+                    )
+                }
+                if (selected.size > 6) Text("+${selected.size - 6}", Modifier.align(Alignment.CenterVertically))
+            }
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Add a skill") },
+            singleLine = true,
+            placeholder = { Text("Search skills") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        val matches = remember(query, all, selected) {
+            if (query.isBlank()) emptyList()
+            else all.filter { it !in selected && it.contains(query, ignoreCase = true) }.take(6)
+        }
+        matches.forEach { name ->
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.small,
+                onClick = {
+                    onChange(selected + name)
+                    query = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(name, Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    label: String,
+    hint: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+private val WEEKDAYS = listOf(
+    0 to "Sunday",
+    1 to "Monday",
+    2 to "Tuesday",
+    3 to "Wednesday",
+    4 to "Thursday",
+    5 to "Friday",
+    6 to "Saturday",
+)

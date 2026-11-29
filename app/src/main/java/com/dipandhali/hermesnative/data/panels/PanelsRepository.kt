@@ -39,20 +39,6 @@ class PanelsRepository @Inject constructor(
             .mapCatching { api.skills(it) }
             .mapCatching { it.getOrThrow().skills }
 
-    suspend fun crons(): Result<PanelResult<List<CronJobDto>>> =
-        runCatching { baseUrl() }
-            .mapCatching { api.crons(it) }
-            .mapCatching { response ->
-                val body = response.getOrThrow()
-                if (body.cronUnavailable) {
-                    PanelResult.Unavailable("Tasks need the Hermes agent's cron package, which this server doesn't have.")
-                } else {
-                    PanelResult.Content(
-                        body.jobs.sortedByDescending { it.nextRun ?: it.lastRun ?: 0.0 },
-                    )
-                }
-            }
-
     suspend fun memory(): Result<MemoryResponse> =
         runCatching { baseUrl() }
             .mapCatching { api.memory(it) }
@@ -78,6 +64,14 @@ class PanelsRepository @Inject constructor(
             .mapCatching { api.logs(it, tail = tail) }
             .mapCatching { it.getOrThrow() }
 }
+
+/** The Tasks list plus the cross-profile context the endpoint reports. */
+data class CronJobsPage(
+    val jobs: List<CronJobDto>,
+    /** How many jobs belong to other profiles and are hidden in the default view. */
+    val otherProfileCount: Int,
+    val allProfiles: Boolean,
+)
 
 /** A panel's payload, or an explanation of why it has none. */
 sealed interface PanelResult<out T> {

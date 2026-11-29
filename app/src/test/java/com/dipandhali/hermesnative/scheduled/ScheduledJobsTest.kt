@@ -1,0 +1,211 @@
+package com.dipandhali.hermesnative.scheduled
+
+import com.dipandhali.hermesnative.core.model.CronJobDto
+import com.dipandhali.hermesnative.ui.panels.scheduled.CronStatus
+import com.dipandhali.hermesnative.ui.panels.scheduled.ScheduleKind
+import com.dipandhali.hermesnative.ui.panels.scheduled.SchedulePreset
+import com.dipandhali.hermesnative.ui.panels.scheduled.SchedulePresets
+import com.dipandhali.hermesnative.ui.panels.scheduled.ScheduleValues
+import com.dipandhali.hermesnative.ui.panels.scheduled.canResume
+import com.dipandhali.hermesnative.ui.panels.scheduled.cronStatusOf
+import com.dipandhali.hermesnative.ui.panels.scheduled.expression
+import com.dipandhali.hermesnative.ui.panels.scheduled.formatCost
+import com.dipandhali.hermesnative.ui.panels.scheduled.formatTokenCount
+import com.dipandhali.hermesnative.ui.panels.scheduled.isResumable
+import com.dipandhali.hermesnative.ui.panels.scheduled.label
+import com.dipandhali.hermesnative.ui.panels.scheduled.scheduleKindOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ScheduleKindTest {
+
+    @Test
+    fun `every-prefixed strings are intervals`() {
+        assertEquals(ScheduleKind.INTERVAL, scheduleKindOf("every 30m"))
+        assertEquals(ScheduleKind.INTERVAL, scheduleKindOf("every 2h"))
+        assertEquals(ScheduleKind.INTERVAL, scheduleKindOf("Every 1d"))
+    }
+
+    @Test
+    fun `at-prefixed and five-field strings are cron`() {
+        assertEquals(ScheduleKind.CRON, scheduleKindOf("@daily"))
+        assertEquals(ScheduleKind.CRON, scheduleKindOf("@hourly"))
+        assertEquals(ScheduleKind.CRON, scheduleKindOf("0 9 * * *"))
+        assertEquals(ScheduleKind.CRON, scheduleKindOf("*/5 * * * *"))
+        assertEquals(ScheduleKind.CRON, scheduleKindOf("0 9 * * 1-5"))
+    }
+
+    @Test
+    fun `iso timestamps are once`() {
+        assertEquals(ScheduleKind.ONCE, scheduleKindOf("2026-12-01T09:00:00"))
+        assertEquals(ScheduleKind.ONCE, scheduleKindOf("2026-12-01"))
+    }
+
+    @Test
+    fun `bare durations are once not interval`() {
+        // This is the trap the form warns about: 30m runs once, every 30m repeats.
+        assertEquals(ScheduleKind.ONCE, scheduleKindOf("30m"))
+        assertEquals(ScheduleKind.ONCE, scheduleKindOf("2 hours"))
+        assertEquals(ScheduleKind.ONCE, scheduleKindOf("1 day"))
+    }
+
+    @Test
+    fun `blank and junk are unknown`() {
+        assertEquals(ScheduleKind.UNKNOWN, scheduleKindOf(null))
+        assertEquals(ScheduleKind.UNKNOWN, scheduleKindOf(""))
+        assertEquals(ScheduleKind.UNKNOWN, scheduleKindOf("whenever"))
+    }
+
+    @Test
+    fun `four fields is not cron`() {
+        assertEquals(ScheduleKind.UNKNOWN, scheduleKindOf("0 9 * *"))
+    }
+}
+
+class CronStatusTest {
+
+    @Test
+    fun `paused beats off`() {
+        val job = CronJobDto(state = "paused", enabled = false)
+        assertEquals(CronStatus.PAUSED, cronStatusOf(job))
+    }
+
+    @Test
+    fun `disabled beats a stale error`() {
+        val job = CronJobDto(enabled = false, lastStatus = "error")
+        assertEquals(CronStatus.OFF, cronStatusOf(job))
+    }
+
+    @Test
+    fun `needs attention and schedule error outrank paused`() {
+        val job = CronJobDto(state = "paused", enabled = false)
+        assertEquals(CronStatus.NEEDS_ATTENTION, cronStatusOf(job, needsAttention = true))
+        assertEquals(CronStatus.SCHEDULE_ERROR, cronStatusOf(job, scheduleError = true))
+    }
+
+    @Test
+    fun `a last error marks the job errored`() {
+        assertEquals(CronStatus.ERROR, cronStatusOf(CronJobDto(lastStatus = "error")))
+    }
+
+    @Test
+    fun `a healthy job is active`() {
+        assertEquals(CronStatus.ACTIVE, cronStatusOf(CronJobDto()))
+    }
+
+    @Test
+    fun `only paused and attention states are resumable`() {
+        assertTrue(CronStatus.PAUSED.isResumable())
+        assertTrue(CronStatus.NEEDS_ATTENTION.isResumable())
+        assertTrue(CronStatus.SCHEDULE_ERROR.isResumable())
+        assertFalse(CronStatus.ACTIVE.isResumable())
+        assertFalse(CronStatus.ERROR.isResumable())
+        assertFalse(CronStatus.OFF.isResumable())
+    }
+
+    @Test
+    fun `labels match the webui strings`() {
+        assertEquals("Active", CronStatus.ACTIVE.label())
+        assertEquals("Paused", CronStatus.PAUSED.label())
+        assertEquals("Needs attention", CronStatus.NEEDS_ATTENTION.label())
+        assertEquals("Needs attention", CronStatus.SCHEDULE_ERROR.label())
+        assertEquals("Off", CronStatus.OFF.label())
+        assertEquals("Error", CronStatus.ERROR.label())
+    }
+
+    @Test
+    fun `canResume is true for paused, disabled and attention states`() {
+        assertTrue(CronJobDto(state = "paused").canResume())
+        assertTrue(CronJobDto(enabled = false).canResume())
+        assertFalse(CronJobDto().canResume())
+        assertFalse(CronJobDto(lastStatus = "error").canResume())
+    }
+}
+
+class SchedulePresetTest {
+
+    @Test
+    fun `each preset builds the standard expression`() {
+        val v = ScheduleValues(hour = 9, minute = 30, weekday = 1, monthDay = 15)
+        assertEquals("30 * * * *", SchedulePreset.HOURLY.expression(v))
+        assertEquals("30 9 * * *", SchedulePreset.DAILY.expression(v))
+        assertEquals("30 9 * * 1-5", SchedulePreset.WEEKDAYS.expression(v))
+        assertEquals("30 9 * * 1", SchedulePreset.WEEKLY.expression(v))
+        assertEquals("30 9 15 * *", SchedulePreset.MONTHLY.expression(v))
+        assertEquals("", SchedulePreset.CUSTOM.expression(v))
+    }
+
+    @Test
+    fun `an expression round-trips back to its preset and values`() {
+        val (preset, values) = SchedulePresets.detect("30 9 * * 1")
+        assertEquals(SchedulePreset.WEEKLY, preset)
+        assertEquals(9, values?.hour)
+        assertEquals(30, values?.minute)
+        assertEquals(1, values?.weekday)
+
+        assertEquals(SchedulePreset.DAILY, SchedulePresets.detect("0 9 * * *").first)
+        assertEquals(SchedulePreset.WEEKDAYS, SchedulePresets.detect("0 9 * * 1-5").first)
+        assertEquals(SchedulePreset.MONTHLY, SchedulePresets.detect("0 9 15 * *").first)
+        assertEquals(SchedulePreset.HOURLY, SchedulePresets.detect("0 * * * *").first)
+    }
+
+    @Test
+    fun `a list of weekdays stays custom`() {
+        // Rewriting 0 9 * * 1,3 into 0 9 * * 1 on save would silently drop days.
+        assertEquals(SchedulePreset.CUSTOM, SchedulePresets.detect("0 9 * * 1,3").first)
+    }
+
+    @Test
+    fun `at-shorthand and intervals stay custom`() {
+        assertEquals(SchedulePreset.CUSTOM, SchedulePresets.detect("@daily").first)
+        assertEquals(SchedulePreset.CUSTOM, SchedulePresets.detect("every 30m").first)
+    }
+
+    @Test
+    fun `every 1h is the hourly preset`() {
+        assertEquals(SchedulePreset.HOURLY, SchedulePresets.detect("every 1h").first)
+    }
+
+    @Test
+    fun `blank detects custom with no values`() {
+        val (preset, values) = SchedulePresets.detect("")
+        assertEquals(SchedulePreset.CUSTOM, preset)
+        assertNull(values)
+    }
+
+    @Test
+    fun `sunday written as 7 normalizes to 0`() {
+        val (_, values) = SchedulePresets.detect("0 9 * * 7")
+        assertEquals(0, values?.weekday)
+    }
+}
+
+class CronUsageFormatTest {
+
+    @Test
+    fun `tokens use k and M tiers`() {
+        assertEquals("950", formatTokenCount(950))
+        assertEquals("1.2k", formatTokenCount(1_234))
+        assertEquals("12k", formatTokenCount(12_345))
+        assertEquals("1.5M", formatTokenCount(1_500_000))
+        assertEquals("12M", formatTokenCount(12_000_000))
+    }
+
+    @Test
+    fun `zero and null tokens are blank`() {
+        assertNull(formatTokenCount(0))
+        assertNull(formatTokenCount(-5))
+        assertNull(formatTokenCount(null))
+    }
+
+    @Test
+    fun `cost formats to four decimals under a cent`() {
+        assertEquals("$0.0042", formatCost(0.0042))
+        assertEquals("$0.142", formatCost(0.142))
+        assertNull(formatCost(0.0))
+        assertNull(formatCost(null))
+    }
+}

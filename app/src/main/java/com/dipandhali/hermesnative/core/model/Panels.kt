@@ -38,33 +38,8 @@ data class SkillsResponse(
     val message: String? = null,
 )
 
-// ---------- Tasks (cron) ----------
-
-@Serializable
-data class CronJobDto(
-    val id: String? = null,
-    val name: String? = null,
-    val schedule: String? = null,
-    val prompt: String? = null,
-    val command: String? = null,
-    val enabled: Boolean = true,
-    val paused: Boolean = false,
-    val profile: String? = null,
-    @SerialName("last_run") val lastRun: Double? = null,
-    @SerialName("next_run") val nextRun: Double? = null,
-    @SerialName("last_status") val lastStatus: String? = null,
-) {
-    val label: String get() = name?.takeIf { it.isNotBlank() } ?: id ?: "Unnamed job"
-    val isPaused: Boolean get() = paused || !enabled
-}
-
-@Serializable
-data class CronsResponse(
-    val jobs: List<CronJobDto> = emptyList(),
-    @SerialName("cron_unavailable") val cronUnavailable: Boolean = false,
-    @SerialName("active_profile") val activeProfile: String? = null,
-    @SerialName("other_profile_count") val otherProfileCount: Int = 0,
-)
+// Tasks (cron) models live in Scheduled.kt — the full job shape, run history,
+// delivery options and request bodies for the read/write Tasks panel.
 
 // ---------- Memory ----------
 

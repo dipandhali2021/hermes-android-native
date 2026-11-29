@@ -77,7 +77,14 @@ fun PanelScreen(
 
             else -> when (kind) {
                 PanelKind.SKILLS -> SkillsPanel(state, contentModifier)
-                PanelKind.TASKS -> TasksPanel(state, contentModifier)
+                // Tasks have their own screen with full CRUD; the panel route
+                // hands them to ScheduledJobsScreen.
+                PanelKind.TASKS -> PanelEmpty(
+                    title = "Tasks",
+                    reason = "Open Tasks from the panel menu.",
+                    onRetry = null,
+                    modifier = contentModifier,
+                )
                 // Kanban has its own destination; the panel route hands it to
                 // KanbanBoardScreen, so this branch is only a safety net.
                 PanelKind.KANBAN -> PanelEmpty(
@@ -164,60 +171,6 @@ private fun SkillsPanel(state: PanelsUiState, modifier: Modifier) {
                     },
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun TasksPanel(state: PanelsUiState, modifier: Modifier) {
-    if (state.jobs.isEmpty()) {
-        // "Unavailable" here is genuinely different from "you have no jobs": a
-        // split-container install may not ship the agent's cron package at all, and
-        // telling that user to create a task would be wrong.
-        PanelEmpty(
-            title = if (state.unavailable != null) "Tasks unavailable" else "No scheduled jobs",
-            reason = state.unavailable ?: "Nothing is scheduled on this server yet.",
-            modifier = modifier,
-        )
-        return
-    }
-
-    LazyColumn(modifier = modifier, contentPadding = PaddingValues(vertical = 8.dp)) {
-        items(state.jobs, key = { it.id ?: it.hashCode().toString() }) { job ->
-            ListItem(
-                leadingContent = {
-                    Icon(
-                        imageVector = if (job.isPaused) {
-                            Icons.Rounded.PauseCircle
-                        } else {
-                            Icons.Rounded.CheckCircle
-                        },
-                        contentDescription = if (job.isPaused) "Paused" else "Active",
-                        tint = if (job.isPaused) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                    )
-                },
-                headlineContent = { Text(job.label) },
-                supportingContent = {
-                    Column {
-                        job.schedule?.takeIf { it.isNotBlank() }?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall)
-                        }
-                        job.prompt?.takeIf { it.isNotBlank() }?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
-            )
         }
     }
 }
@@ -549,5 +502,5 @@ private fun compactNumber(value: Long): String = when {
 }
 
 private val PanelsUiState.isPanelEmpty: Boolean
-    get() = skills.isEmpty() && jobs.isEmpty() && memory.isEmpty() && workspaces.isEmpty() &&
+    get() = skills.isEmpty() && memory.isEmpty() && workspaces.isEmpty() &&
         profiles.isEmpty() && insights == null && logText == null

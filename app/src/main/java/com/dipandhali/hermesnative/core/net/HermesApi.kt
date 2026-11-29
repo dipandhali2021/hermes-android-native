@@ -4,6 +4,15 @@ import com.dipandhali.hermesnative.core.error.DataError
 import com.dipandhali.hermesnative.core.model.AuthStatus
 import com.dipandhali.hermesnative.core.model.ChatStartRequest
 import com.dipandhali.hermesnative.core.model.ChatStartResponse
+import com.dipandhali.hermesnative.core.model.CronHistoryResponse
+import com.dipandhali.hermesnative.core.model.CronJobEnvelope
+import com.dipandhali.hermesnative.core.model.CronJobIdRequest
+import com.dipandhali.hermesnative.core.model.CronJobRequest
+import com.dipandhali.hermesnative.core.model.CronRecentResponse
+import com.dipandhali.hermesnative.core.model.CronRunDetailResponse
+import com.dipandhali.hermesnative.core.model.CronStatusResponse
+import com.dipandhali.hermesnative.core.model.CronUpdateRequest
+import com.dipandhali.hermesnative.core.model.DeliveryOptionsResponse
 import com.dipandhali.hermesnative.core.model.HealthResponse
 import com.dipandhali.hermesnative.core.model.CronsResponse
 import com.dipandhali.hermesnative.core.model.InsightsResponse
@@ -353,8 +362,96 @@ class HermesApi(private val client: OkHttpClient) {
     suspend fun skills(baseUrl: String): Result<SkillsResponse> =
         get(baseUrl, "api/skills", SkillsResponse.serializer())
 
-    suspend fun crons(baseUrl: String): Result<CronsResponse> =
-        get(baseUrl, "api/crons", CronsResponse.serializer())
+    suspend fun crons(baseUrl: String, allProfiles: Boolean = false): Result<CronsResponse> =
+        get(
+            baseUrl,
+            "api/crons" + if (allProfiles) "?all_profiles=1" else "",
+            CronsResponse.serializer(),
+        )
+
+    // ---------- Scheduled jobs (full CRUD, mirrors the WebUI Tasks tab) ----------
+
+    suspend fun cronDeliveryOptions(baseUrl: String): Result<DeliveryOptionsResponse> =
+        get(baseUrl, "api/crons/delivery-options", DeliveryOptionsResponse.serializer())
+
+    suspend fun createCron(baseUrl: String, body: CronJobRequest): Result<CronJobEnvelope> =
+        post(
+            baseUrl,
+            "api/crons/create",
+            json.encodeToString(CronJobRequest.serializer(), body),
+            CronJobEnvelope.serializer(),
+        )
+
+    suspend fun updateCron(baseUrl: String, body: CronUpdateRequest): Result<CronJobEnvelope> =
+        post(
+            baseUrl,
+            "api/crons/update",
+            json.encodeToString(CronUpdateRequest.serializer(), body),
+            CronJobEnvelope.serializer(),
+        )
+
+    suspend fun deleteCron(baseUrl: String, jobId: String): Result<CronJobEnvelope> =
+        post(
+            baseUrl,
+            "api/crons/delete",
+            json.encodeToString(CronJobIdRequest.serializer(), CronJobIdRequest(jobId)),
+            CronJobEnvelope.serializer(),
+        )
+
+    suspend fun runCron(baseUrl: String, jobId: String): Result<CronJobEnvelope> =
+        post(
+            baseUrl,
+            "api/crons/run",
+            json.encodeToString(CronJobIdRequest.serializer(), CronJobIdRequest(jobId)),
+            CronJobEnvelope.serializer(),
+        )
+
+    suspend fun pauseCron(baseUrl: String, jobId: String): Result<CronJobEnvelope> =
+        post(
+            baseUrl,
+            "api/crons/pause",
+            json.encodeToString(CronJobIdRequest.serializer(), CronJobIdRequest(jobId)),
+            CronJobEnvelope.serializer(),
+        )
+
+    suspend fun resumeCron(baseUrl: String, jobId: String): Result<CronJobEnvelope> =
+        post(
+            baseUrl,
+            "api/crons/resume",
+            json.encodeToString(CronJobIdRequest.serializer(), CronJobIdRequest(jobId)),
+            CronJobEnvelope.serializer(),
+        )
+
+    suspend fun cronHistory(
+        baseUrl: String,
+        jobId: String,
+        offset: Int = 0,
+        limit: Int = 50,
+    ): Result<CronHistoryResponse> = get(
+        baseUrl,
+        "api/crons/history?job_id=${jobId.urlEncoded()}&offset=$offset&limit=$limit",
+        CronHistoryResponse.serializer(),
+    )
+
+    suspend fun cronRunDetail(
+        baseUrl: String,
+        jobId: String,
+        filename: String,
+    ): Result<CronRunDetailResponse> = get(
+        baseUrl,
+        "api/crons/run?job_id=${jobId.urlEncoded()}&filename=${filename.urlEncoded()}",
+        CronRunDetailResponse.serializer(),
+    )
+
+    suspend fun cronStatus(baseUrl: String, jobId: String): Result<CronStatusResponse> =
+        get(
+            baseUrl,
+            "api/crons/status?job_id=${jobId.urlEncoded()}",
+            CronStatusResponse.serializer(),
+        )
+
+    suspend fun cronRecent(baseUrl: String, since: Double): Result<CronRecentResponse> =
+        get(baseUrl, "api/crons/recent?since=$since", CronRecentResponse.serializer())
 
     suspend fun memory(baseUrl: String): Result<MemoryResponse> =
         get(baseUrl, "api/memory", MemoryResponse.serializer())
