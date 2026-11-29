@@ -37,8 +37,13 @@ class PinnedPanelsViewModel @Inject constructor(
             mutex.withLock {
                 val current = decodePinnedKinds(store.pinnedPanels.first())
                 when (val change = togglePinned(current, kind)) {
-                    is PinChange.Pinned ->
+                    is PinChange.Pinned -> {
                         store.setPinnedPanels(encodePinnedKinds(change.panels))
+                        // Pinning is a long-press, which is not self-evident; a
+                        // one-line confirmation is how the user learns it worked
+                        // without watching the chip appear.
+                        _effects.send(PinnedPanelsEffect.Pinned(kind))
+                    }
                     is PinChange.Unpinned -> {
                         store.setPinnedPanels(encodePinnedKinds(change.panels))
                         _effects.send(PinnedPanelsEffect.Unpinned(kind, change.index))
@@ -69,5 +74,6 @@ class PinnedPanelsViewModel @Inject constructor(
 
 sealed interface PinnedPanelsEffect {
     data object LimitReached : PinnedPanelsEffect
+    data class Pinned(val kind: PanelKind) : PinnedPanelsEffect
     data class Unpinned(val kind: PanelKind, val index: Int) : PinnedPanelsEffect
 }

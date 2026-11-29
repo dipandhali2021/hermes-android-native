@@ -121,11 +121,16 @@ fun HomeFabMenu(
                     label = kind.title,
                     icon = icon,
                     pinned = kind in pinned,
-                    onClick = { onTogglePin(kind) },
+                    // A tap opens the destination; a hold pins it. Tapping used
+                    // to pin, which meant you could not visit a panel from here
+                    // without leaving a shortcut behind.
+                    onClick = { onOpenPanel(kind) },
+                    onLongClick = { onTogglePin(kind) },
                 )
             },
             expanded = expanded,
             onExpandedChange = onExpandedChange,
+            header = "Tap to open · hold to pin",
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = FAB_END_PADDING, bottom = 8.dp),

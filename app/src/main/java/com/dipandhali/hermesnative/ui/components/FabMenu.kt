@@ -10,6 +10,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +58,12 @@ data class FabMenuAction(
     val icon: ImageVector,
     val onClick: () -> Unit,
     val pinned: Boolean = false,
+    /**
+     * The gesture that pins or unpins this destination. Kept separate from
+     * [onClick] so a tap can open the panel while a hold pins it — a tap that
+     * also pinned made every visit leave a shortcut behind.
+     */
+    val onLongClick: (() -> Unit)? = null,
 )
 
 /**
@@ -163,13 +171,22 @@ fun FabMenu(
             modifier = Modifier
                 .size(56.dp)
                 .semantics {
-                    customActions = actions.map { action ->
-                        CustomAccessibilityAction(
-                            if (action.pinned) "Unpin ${action.label}" else "Pin ${action.label}",
-                        ) {
+                    // Tap opens, hold pins. TalkBack gets both, explicitly
+                    // labelled, so neither half of the gesture is unreachable.
+                    customActions = actions.flatMap { action ->
+                        val open = CustomAccessibilityAction("Open ${action.label}") {
                             action.onClick()
                             true
                         }
+                        val pin = action.onLongClick?.let { toggle ->
+                            CustomAccessibilityAction(
+                                if (action.pinned) "Unpin ${action.label}" else "Pin ${action.label}",
+                            ) {
+                                toggle()
+                                true
+                            }
+                        }
+                        listOfNotNull(open, pin)
                     }
                 },
         ) {
@@ -239,15 +256,18 @@ private fun FabMenuItem(
             modifier = Modifier
                 .widthIn(min = 112.dp)
                 .heightIn(min = 48.dp)
-                .clickable(
+                .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClickLabel = if (action.pinned) {
+                    role = Role.Button,
+                    onClickLabel = "Open ${action.label}",
+                    onLongClickLabel = if (action.pinned) {
                         "Unpin ${action.label}"
                     } else {
                         "Pin ${action.label}"
                     },
                     onClick = action.onClick,
+                    onLongClick = action.onLongClick,
                 ),
         ) {
             Row(

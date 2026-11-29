@@ -65,6 +65,17 @@ class PinnedPanelsViewModelTest {
     }
 
     @Test
+    fun `pinning emits a confirmation effect on the pin path`() = runTest(dispatcher) {
+        val store = FakeStore(listOf("KANBAN"))
+        val vm = PinnedPanelsViewModel(store)
+        advanceUntilIdle()
+        vm.toggle(PanelKind.LOGS)
+        advanceUntilIdle()
+        // Only the pin path confirms; the unpin path emits Undo instead.
+        assertEquals(PinnedPanelsEffect.Pinned(PanelKind.LOGS), vm.effects.first())
+    }
+
+    @Test
     fun `toggling a pinned kind unpins and emits Undo`() = runTest(dispatcher) {
         val store = FakeStore(listOf("KANBAN", "LOGS"))
         val vm = PinnedPanelsViewModel(store)
@@ -111,6 +122,9 @@ class PinnedPanelsViewModelTest {
         vm.toggle(PanelKind.INSIGHTS)
         vm.toggle(PanelKind.SKILLS) // 4 pins
         advanceUntilIdle()
+        // Drain the two pin confirmations; the refusal is the effect after them.
+        assertEquals(PinnedPanelsEffect.Pinned(PanelKind.INSIGHTS), vm.effects.first())
+        assertEquals(PinnedPanelsEffect.Pinned(PanelKind.SKILLS), vm.effects.first())
         vm.undoUnpin(PanelKind.LOGS, 1)
         advanceUntilIdle()
         assertEquals(PinnedPanelsEffect.LimitReached, vm.effects.first())

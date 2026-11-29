@@ -248,6 +248,11 @@ fun HomeScreen(
             when (effect) {
                 PinnedPanelsEffect.LimitReached ->
                     snackbar.showSnackbar("Pin limit reached — unpin one first.")
+                is PinnedPanelsEffect.Pinned ->
+                    snackbar.showSnackbar(
+                        message = "${effect.kind.title} pinned",
+                        duration = SnackbarDuration.Short,
+                    )
                 is PinnedPanelsEffect.Unpinned -> {
                     val result = snackbar.showSnackbar(
                         message = "${effect.kind.title} unpinned",
@@ -413,11 +418,14 @@ fun HomeScreen(
                 onExpandedChange = { menuOpen = it },
                 editing = pinnedEditing,
                 onEditingChange = { pinnedEditing = it },
-                onTogglePin = { kind ->
+                // A hold pins or unpins and leaves the menu open, so several
+                // destinations can be pinned in one visit. A tap opens a panel
+                // and closes the menu, because the menu has done its job.
+                onTogglePin = { kind -> pinnedViewModel.toggle(kind) },
+                onOpenPanel = { kind ->
                     menuOpen = false
-                    pinnedViewModel.toggle(kind)
+                    onOpenPanel(kind)
                 },
-                onOpenPanel = onOpenPanel,
                 modifier = Modifier.fillMaxSize(),
             )
         }
