@@ -10,6 +10,40 @@ If you must build locally: JDK 17, an Android SDK with platform 36 and
 build-tools 36.0.0, and `local.properties` containing `sdk.dir=...`. Then
 `./gradlew :app:assembleDebug`.
 
+## Every merged feature PR gets a release
+
+**After merging a `feat/*` PR to `master`, publish a new release.** Do not wait to
+be asked and do not batch it with the next feature — a merged feature is shipped
+work, and the release is how it reaches the phone.
+
+The sequence:
+
+1. Confirm CI is green on the exact `master` commit that was merged (check the
+   SHA, not just the branch's latest run).
+2. Pick the next version from the last tag (`git tag -l 'v*' | sort -V | tail`).
+   A feature bump is the minor digit: `v0.4.1` → `v0.5.0`.
+3. Push the tag. `.github/workflows/release.yml` builds the signed release APK and
+   publishes it with the `v*` tag plus `hermes-native-latest.apk`:
+
+   ```bash
+   git tag v0.5.0
+   git push origin v0.5.0
+   ```
+
+4. Verify the release published and the asset is attached:
+
+   ```bash
+   gh release view v0.5.0 --json tagName,assets,url
+   ```
+
+Write the release notes for a user, not for git: group by feature area, describe
+what is now possible, and leave out commit hashes and internal refactors. The
+workflow generates the notes file itself, so pass better notes with
+`gh release edit v0.5.0 --notes-file <path>` after it publishes.
+
+A fix-only PR (a `fix/*` branch, or a bugfix committed straight to `master`) may
+ship in the next release rather than its own, but a `feat/*` merge always gets one.
+
 ## Version constraints — do not bump casually
 
 Two pins look out of date and are not:
