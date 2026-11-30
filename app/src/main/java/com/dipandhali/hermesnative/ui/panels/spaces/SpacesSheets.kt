@@ -1,5 +1,6 @@
 package com.dipandhali.hermesnative.ui.panels.spaces
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -496,6 +497,8 @@ fun RenameSpaceDialog(
 fun AddSpaceSheet(
     isSaving: Boolean,
     error: String?,
+    suggestions: List<String>,
+    onQuery: (String) -> Unit,
     onAdd: (path: String, name: String, create: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -525,13 +528,66 @@ fun AddSpaceSheet(
 
             OutlinedTextField(
                 value = path,
-                onValueChange = { path = it },
+                onValueChange = {
+                    path = it
+                    // The typed prefix drives the server's trusted-roots typeahead,
+                    // the same one the picker's path sheet uses.
+                    onQuery(it)
+                },
                 singleLine = true,
                 label = { Text("Path") },
                 placeholder = { Text("/home/you/projects/thing") },
                 isError = error != null,
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            // Suggestions sit between the field and the rest of the form, so the
+            // list grows downward from the text it belongs to.
+            if (suggestions.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 200.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(suggestions) { suggestion ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    path = suggestion
+                                    // Picking a path is a decision, not a prefix to
+                                    // extend, so the list goes away and the field
+                                    // holds the whole path.
+                                    onQuery("")
+                                },
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FolderOpen,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = suggestion,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },

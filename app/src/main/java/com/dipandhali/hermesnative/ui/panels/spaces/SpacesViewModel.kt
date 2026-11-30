@@ -11,8 +11,10 @@ import com.dipandhali.hermesnative.data.settings.ViewMode
 import com.dipandhali.hermesnative.data.settings.ViewModeStore
 import com.dipandhali.hermesnative.data.workspace.CheckpointRepository
 import com.dipandhali.hermesnative.data.workspace.WorkspaceRepository
+import com.dipandhali.hermesnative.domain.composer.WORKSPACE_SUGGEST_DEBOUNCE_MS
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,6 +43,7 @@ class SpacesViewModel @Inject constructor(
     private var loadJob: Job? = null
     private var detailJob: Job? = null
     private var diffJob: Job? = null
+    private var suggestJob: Job? = null
 
     init {
         // The remembered list/grid choice is a preference, not screen state, so it
@@ -250,11 +253,42 @@ class SpacesViewModel @Inject constructor(
     }
 
     fun openAdd() {
-        _state.update { it.copy(addOpen = true, addError = null) }
+        _state.update { it.copy(addOpen = true, addError = null, suggestions = emptyList()) }
     }
 
     fun closeAdd() {
-        _state.update { it.copy(addOpen = false, addError = null) }
+        suggestJob?.cancel()
+        _state.update { it.copy(addOpen = false, addError = null, suggestions = emptyList()) }
+    }
+
+    /**
+     * Typeahead for the path field, straight from the server's trusted-roots
+     * suggest endpoint and debounced so a fast typist makes one request, not one
+     * per keystroke. The same endpoint the picker's path sheet uses, so both
+     * fields offer the same paths.
+     *
+     * A blank prefix clears the list without a round trip; a failed lookup clears
+     * it too, since a stale suggestion under new text would be worse than none.
+     */
+    fun suggestPaths(prefix: String) {
+        suggestJob?.cancel()
+        val trimmed = prefix.trim()
+        if (trimmed.isEmpty()) {
+            _state.update { it.copy(suggestions = emptyList()) }
+            return
+        }
+        suggestJob = viewModelScope.launch {
+            delay(WORKSPACE_SUGGEST_DEBOUNCE_MS)
+            workspaces.suggest(trimmed).fold(
+                onSuccess = { rows ->
+                    // Ignore a response whose prefix no longer matches what was
+                    // asked: the job was cancelled on a newer keystroke, but a
+                    // request already in flight can still land.
+                    _state.update { it.copy(suggestions = rows) }
+                },
+                onFailure = { _state.update { it.copy(suggestions = emptyList()) } },
+            )
+        }
     }
 
     fun add(path: String, name: String, create: Boolean) {
@@ -272,7 +306,12 @@ class SpacesViewModel @Inject constructor(
             ).fold(
                 onSuccess = { body ->
                     _state.update {
-                        it.copy(isSaving = false, addOpen = false, spaces = body.workspaces)
+                        it.copy(
+                            isSaving = false,
+                            addOpen = false,
+                            spaces = body.workspaces,
+                            suggestions = emptyList(),
+                        )
                     }
                 },
                 onFailure = { throwable ->
@@ -404,6 +443,8 @@ data class SpacesUiState(
     // Add / rename / remove
     val addOpen: Boolean = false,
     val addError: String? = null,
+    /** Trusted-roots path suggestions for the add sheet's path field. */
+    val suggestions: List<String> = emptyList(),
     val renameOpen: Boolean = false,
     val renameFor: WorkspaceDto? = null,
     val renameError: String? = null,

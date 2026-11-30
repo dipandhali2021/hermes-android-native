@@ -242,6 +242,8 @@ fun SpacesScreen(
         AddSpaceSheet(
             isSaving = state.isSaving,
             error = state.addError,
+            suggestions = state.suggestions,
+            onQuery = viewModel::suggestPaths,
             onAdd = viewModel::add,
             onDismiss = viewModel::closeAdd,
         )
