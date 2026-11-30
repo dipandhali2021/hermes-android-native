@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -93,6 +94,15 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
         // inherit that profile's default workspace.
         loadProfileIdentity()
     }
+
+    /** How the workspace picker should open — read by the screen, set in Settings. */
+    val pickerPresentation: StateFlow<com.dipandhali.hermesnative.ui.workspace.PickerPresentation> =
+        settings.pickerPresentation
+            .stateIn(
+                viewModelScope,
+                kotlinx.coroutines.flow.SharingStarted.Eagerly,
+                com.dipandhali.hermesnative.ui.workspace.PickerPresentation.SHEET,
+            )
 
     fun refresh() {
         // Blocking only when there is nothing to show yet; with rows present

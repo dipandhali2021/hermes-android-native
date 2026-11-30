@@ -129,7 +129,7 @@ import com.dipandhali.hermesnative.ui.chat.components.ChatToolsRow
 import com.dipandhali.hermesnative.ui.chat.components.ChatToolsSection
 import com.dipandhali.hermesnative.ui.chat.components.PromptsSheet
 import com.dipandhali.hermesnative.ui.chat.components.ProfilePickerSheet
-import com.dipandhali.hermesnative.ui.chat.components.WorkspacePickerSheet
+import com.dipandhali.hermesnative.ui.chat.components.WorkspacePicker
 import com.dipandhali.hermesnative.ui.profile.ProfileCreateSheet
 import com.dipandhali.hermesnative.ui.profile.ProfileManagerSheet
 import com.dipandhali.hermesnative.ui.workspace.WorkspaceManageSheet
@@ -305,6 +305,17 @@ fun HomeScreen(
                     )
                 },
                 actions = {
+                    // The current workspace, one tap from the top bar. The chip
+                    // in the composer does the same thing, but this is the
+                    // affordance the desktop app puts up top.
+                    IconButton(
+                        onClick = viewModel::openWorkspacePicker,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = "Workspace",
+                        )
+                    }
                     // An icon rather than the word, per the desktop rail's own
                     // convention of a gear for settings.
                     IconButton(onClick = onOpenSettings) {
@@ -533,7 +544,10 @@ fun HomeScreen(
 
         val workspaces = state.tools.workspaces
         if (workspaces.pickerOpen) {
-            WorkspacePickerSheet(
+            val presentation by viewModel.pickerPresentation.collectAsStateWithLifecycle()
+            WorkspacePicker(
+                presentation = presentation,
+                title = "Workspace",
                 state = workspaces,
                 highlightPath = workspaces.pendingPath,
                 onPick = viewModel::pickWorkspace,
