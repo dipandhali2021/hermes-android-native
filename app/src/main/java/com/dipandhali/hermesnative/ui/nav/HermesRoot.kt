@@ -34,6 +34,7 @@ import com.dipandhali.hermesnative.ui.files.FilesScreen
 import com.dipandhali.hermesnative.ui.panels.PanelKind
 import com.dipandhali.hermesnative.ui.panels.PanelScreen
 import com.dipandhali.hermesnative.ui.panels.scheduled.ScheduledJobsScreen
+import com.dipandhali.hermesnative.ui.panels.spaces.SpacesPanelRoute
 import com.dipandhali.hermesnative.ui.home.HomeScreen
 import com.dipandhali.hermesnative.ui.kanban.KanbanBoardScreen
 import com.dipandhali.hermesnative.ui.kanban.KanbanBoardsScreen
@@ -538,6 +539,8 @@ private fun HermesNavHost(startDestination: String) {
                 )
             } else if (kind == PanelKind.TASKS) {
                 ScheduledJobsScreen(onBack = { navController.popBackStack() })
+            } else if (kind == PanelKind.SPACES) {
+                SpacesPanelRoute(onBack = { navController.popBackStack() })
             } else {
                 PanelScreen(kind = kind, onBack = { navController.popBackStack() })
             }

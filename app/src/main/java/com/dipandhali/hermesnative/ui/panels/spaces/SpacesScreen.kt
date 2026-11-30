@@ -1,0 +1,558 @@
+package com.dipandhali.hermesnative.ui.panels.spaces
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dipandhali.hermesnative.core.model.WorkspaceDto
+import com.dipandhali.hermesnative.data.settings.ViewMode
+import com.dipandhali.hermesnative.ui.chat.components.WorkspacePicker
+import com.dipandhali.hermesnative.ui.panels.scheduled.SEGMENT_GAP
+import com.dipandhali.hermesnative.ui.panels.scheduled.SegmentCorner
+import com.dipandhali.hermesnative.ui.panels.scheduled.segmentCornerFor
+import com.dipandhali.hermesnative.ui.panels.scheduled.segmentShape
+
+/**
+ * The Spaces panel: the workspace registry with reorder, a space's detail with its
+ * checkpoints, and an entry to change the workspace the next conversation uses.
+ *
+ * The list follows the app's grouping conventions — one segmented container of
+ * rows with a hairline seam — so it reads like the tasks and sessions lists rather
+ * than as a third style. Reordering is by the drag handle, matching the WebUI's
+ * grip, because a phone list has no room for up/down buttons on every row and
+ * dragging is what a reorder list already trains the hand to do.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SpacesScreen(
+    onBack: () -> Unit,
+    /** Opens the workspace picker (host-provided) for choosing the next chat's space. */
+    onOpenPicker: () -> Unit,
+    viewModel: SpacesViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) { viewModel.load() }
+
+    val toast = state.toast
+    LaunchedEffect(toast) {
+        if (toast != null) {
+            snackbar.showSnackbar(toast)
+            viewModel.consumeToast()
+        }
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Spaces") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = viewModel::toggleViewMode) {
+                        Icon(
+                            imageVector = if (state.viewMode == ViewMode.GRID) {
+                                Icons.AutoMirrored.Rounded.ViewList
+                            } else {
+                                Icons.Rounded.GridView
+                            },
+                            contentDescription = if (state.viewMode == ViewMode.GRID) {
+                                "Show as list"
+                            } else {
+                                "Show as grid"
+                            },
+                        )
+                    }
+                    // Anywhere but chat, the workspace button opens the picker to
+                    // choose the space the next conversation will use — the same
+                    // "default location" the WebUI's home composer targets.
+                    IconButton(onClick = onOpenPicker) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = "Choose workspace")
+                    }
+                    IconButton(onClick = { viewModel.load(force = true) }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = viewModel::openAdd,
+                icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                text = { Text("New space") },
+            )
+        },
+    ) { inner ->
+        Box(Modifier.fillMaxSize().padding(inner)) {
+            PullToRefreshBox(
+                isRefreshing = state.isLoading && state.spaces.isNotEmpty(),
+                onRefresh = { viewModel.load(force = true) },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                when {
+                    state.isLoading && state.spaces.isEmpty() -> ScrollingState { Loading() }
+                    state.error != null -> ScrollingState {
+                        EmptyState(
+                            title = "Couldn't load spaces",
+                            reason = state.error!!,
+                            retry = { viewModel.load(force = true) },
+                        )
+                    }
+                    state.unavailable != null -> ScrollingState {
+                        EmptyState(
+                            title = "No spaces",
+                            reason = state.unavailable!!,
+                            retry = null,
+                        )
+                    }
+                    else -> {
+                        when (state.viewMode) {
+                            ViewMode.LIST -> SpaceList(state, viewModel)
+                            ViewMode.GRID -> SpaceGrid(state, viewModel)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Detail is a sheet so the list stays one tap away, matching the app's other
+    // panel sheets rather than a second full screen.
+    state.detail?.let { space ->
+        SpaceDetailSheet(
+            space = space,
+            checkpoints = state.checkpoints,
+            isCheckpointsLoading = state.isCheckpointsLoading,
+            checkpointsError = state.checkpointsError,
+            isRestoring = state.isRestoring,
+            onDismiss = viewModel::closeDetail,
+            onViewDiff = viewModel::viewDiff,
+            onRestore = viewModel::askRestore,
+            onRename = { viewModel.openRename(space) },
+            onRemove = { viewModel.askRemove(space) },
+            onRetryCheckpoints = { viewModel.loadCheckpoints(space.path.orEmpty()) },
+        )
+    }
+
+    state.diffCheckpoint?.let { checkpoint ->
+        CheckpointDiffSheet(
+            checkpoint = checkpoint,
+            diff = state.diff,
+            isLoading = state.isDiffLoading,
+            error = state.diffError,
+            onDismiss = viewModel::closeDiff,
+        )
+    }
+
+    state.restoreConfirmFor?.let { checkpoint ->
+        RestoreConfirmDialog(
+            checkpoint = checkpoint,
+            onConfirm = viewModel::confirmRestore,
+            onDismiss = viewModel::cancelRestore,
+        )
+    }
+
+    if (state.addOpen) {
+        AddSpaceSheet(
+            isSaving = state.isSaving,
+            error = state.addError,
+            onAdd = viewModel::add,
+            onDismiss = viewModel::closeAdd,
+        )
+    }
+
+    state.renameFor?.let { space ->
+        RenameSpaceDialog(
+            space = space,
+            isSaving = state.isSaving,
+            error = state.renameError,
+            onRename = { name -> viewModel.rename(space.path.orEmpty(), name) },
+            onDismiss = viewModel::closeRename,
+        )
+    }
+
+    state.removeConfirmFor?.let { space ->
+        RemoveSpaceDialog(
+            space = space,
+            onConfirm = { viewModel.remove(space) },
+            onDismiss = viewModel::cancelRemove,
+        )
+    }
+}
+
+/**
+ * The spaces list, with long-press drag to reorder.
+ *
+ * The drag is tracked as two indices — the row being dragged and the row it is
+ * currently over — and committed on release. Committing live would fire a request
+ * per pixel; committing on release sends one, which is also when the user has
+ * decided where the row belongs.
+ */
+@Composable
+private fun SpaceList(state: SpacesUiState, viewModel: SpacesViewModel) {
+    var draggingIndex by remember { mutableIntStateOf(-1) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+        verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP),
+    ) {
+        itemsIndexed(
+            state.spaces,
+            key = { _, space -> space.path ?: space.label },
+        ) { index, space ->
+            SpaceRow(
+                space = space,
+                isActive = space.active,
+                corner = segmentCornerFor(index, state.spaces.size),
+                dragging = draggingIndex == index,
+                dragOffset = if (draggingIndex == index) dragOffset else 0f,
+                menuFor = menuFor,
+                onMenuFor = { menuFor = it },
+                onOpen = { viewModel.openDetail(space) },
+                onRename = { viewModel.openRename(space) },
+                onRemove = { viewModel.askRemove(space) },
+                onDragStart = {
+                    draggingIndex = index
+                    dragOffset = 0f
+                },
+                onDrag = { delta -> dragOffset += delta },
+                onDragEnd = {
+                    // One row is ~72dp tall; convert the accumulated pixels to a
+                    // row delta and clamp it to the list, so a fast fling lands on
+                    // a real neighbour rather than past the end.
+                    val rowHeightPx = ROW_HEIGHT_DP * density
+                    val steps = if (rowHeightPx > 0) (dragOffset / rowHeightPx).toInt() else 0
+                    val target = (index + steps).coerceIn(0, state.spaces.lastIndex)
+                    if (target != index) viewModel.move(index, target)
+                    draggingIndex = -1
+                    dragOffset = 0f
+                },
+                onDragCancel = {
+                    draggingIndex = -1
+                    dragOffset = 0f
+                },
+            )
+        }
+    }
+}
+
+/** A row's height in dp, used to turn a drag distance into a row count. */
+private const val ROW_HEIGHT_DP = 72f
+
+/**
+ * The spaces as a grid of cards: an icon, the name, and the path.
+ *
+ * A fixed two-column grid rather than an adaptive one: a space card carries a
+ * name and a path, and three columns on a phone wraps the path so aggressively
+ * that it stops being readable. Two columns is the most that keeps both lines
+ * legible, which is the whole point of showing the path.
+ */
+@Composable
+private fun SpaceGrid(state: SpacesUiState, viewModel: SpacesViewModel) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(state.spaces, key = { it.path ?: it.label }) { space ->
+            SpaceCard(space = space, onOpen = { viewModel.openDetail(space) })
+        }
+    }
+}
+
+@Composable
+private fun SpaceCard(space: WorkspaceDto, onOpen: () -> Unit) {
+    Surface(
+        color = if (space.active) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(132.dp)
+            .clickable { onOpen() },
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.FolderOpen,
+                contentDescription = null,
+                tint = if (space.active) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+                modifier = Modifier.size(28.dp),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = space.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                space.path?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (space.active) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpaceRow(
+    space: WorkspaceDto,
+    isActive: Boolean,
+    corner: SegmentCorner,
+    dragging: Boolean,
+    dragOffset: Float,
+    menuFor: String?,
+    onMenuFor: (String?) -> Unit,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onRemove: () -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+) {
+    val key = space.path ?: space.label
+    Surface(
+        color = if (dragging) {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        shape = segmentShape(corner),
+        tonalElevation = if (dragging) 6.dp else 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(ROW_HEIGHT_DP.dp)
+            .graphicsLayer { translationY = dragOffset }
+            .clickable { onOpen() },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 4.dp, end = 8.dp),
+        ) {
+            // The grip is the drag target, not the whole row: a whole-row drag
+            // would fight the list's own scroll and make a tap ambiguous.
+            Icon(
+                imageVector = Icons.Rounded.DragHandle,
+                contentDescription = "Reorder ${space.label}",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(40.dp)
+                    .padding(8.dp)
+                    .pointerInput(key) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { onDragStart() },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                onDrag(dragAmount.y)
+                            },
+                            onDragEnd = { onDragEnd() },
+                            onDragCancel = { onDragCancel() },
+                        )
+                    },
+            )
+            Icon(
+                imageVector = Icons.Rounded.FolderOpen,
+                contentDescription = null,
+                tint = if (isActive) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(22.dp),
+            )
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = space.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isActive) {
+                        Spacer(Modifier.size(8.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Text(
+                                text = "Active",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+                space.path?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Box {
+                IconButton(onClick = { onMenuFor(if (menuFor == key) null else key) }) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "More actions")
+                }
+                DropdownMenu(
+                    expanded = menuFor == key,
+                    onDismissRequest = { onMenuFor(null) },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        onClick = { onMenuFor(null); onRename() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Remove") },
+                        leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
+                        enabled = !space.active,
+                        onClick = { onMenuFor(null); onRemove() },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScrollingState(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) { content() }
+}
+
+@Composable
+private fun Loading() {
+    CircularProgressIndicator()
+}
+
+@Composable
+private fun EmptyState(title: String, reason: String, retry: (() -> Unit)?) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(32.dp),
+    ) {
+        Icon(
+            imageVector = if (retry != null) Icons.Rounded.ErrorOutline else Icons.Rounded.Inbox,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(40.dp),
+        )
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = reason,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        if (retry != null) {
+            androidx.compose.material3.TextButton(onClick = retry) { Text("Try again") }
+        }
+    }
+}
