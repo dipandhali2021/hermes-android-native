@@ -1,116 +1,162 @@
 package com.dipandhali.hermesnative.ui.files
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.DrawerValue
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import com.dipandhali.hermesnative.ui.theme.HermesMotion
 
 /**
- * The three hosts the workspace file explorer can be wrapped in, chosen in
- * Settings. The explorer's own screen is host-agnostic: it carries its own top
- * bar and its back arrow calls the host's `onDismiss`, so the same content works
- * whether it is a sheet, a drawer, or a page.
+ * The explorer as a floating surface over the screen that opened it, for the two
+ * overlay presentations. The full page is not here — it is a destination, and the
+ * caller navigates to it — because a page *replaces* the screen while a sheet and
+ * a drawer sit on top of it.
  *
- * Every host paints the same background as the screen itself, so the container
- * never shows through as a second shade behind the content — the explorer reads
- * as one surface that the sheet or drawer happens to reveal.
+ * That distinction is the whole point: mounted inside the opening screen's own
+ * layout, the scrim darkens that screen and the panel slides over it. Pushed as a
+ * route it would have nothing behind it but its own background, which is exactly
+ * the "looks like a new page" bug this replaces.
  *
- * [content] is handed a flag telling it whether to apply the window's safe-drawing
- * insets: true as a page, false inside a sheet or drawer that already accounts
- * for them, where a second inset would leave a band above the top bar.
+ * [visible] drives the enter and exit animation, so the caller keeps this mounted
+ * and flips the flag rather than mounting and unmounting.
  */
 @Composable
-fun ExplorerHost(
+fun ExplorerOverlay(
     presentation: ExplorerPresentation,
+    visible: Boolean,
     onDismiss: () -> Unit,
     content: @Composable (applyWindowInsets: Boolean) -> Unit,
 ) {
     when (presentation) {
-        ExplorerPresentation.SHEET -> ExplorerSheetHost(onDismiss, content)
-        ExplorerPresentation.SIDE -> ExplorerSideHost(onDismiss, content)
-        ExplorerPresentation.PAGE -> content(true)
+        ExplorerPresentation.SHEET -> SheetOverlay(visible, onDismiss, content)
+        ExplorerPresentation.SIDE -> SideOverlay(visible, onDismiss, content)
+        // A page is a route, not an overlay; the caller handles it by navigating.
+        ExplorerPresentation.PAGE -> Unit
     }
 }
 
+/** True when the presentation floats over the screen rather than replacing it. */
+fun ExplorerPresentation.isOverlay(): Boolean = this != ExplorerPresentation.PAGE
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExplorerSheetHost(
+private fun SheetOverlay(
+    visible: Boolean,
     onDismiss: () -> Unit,
     content: @Composable (applyWindowInsets: Boolean) -> Unit,
 ) {
-    // Expanded, not partially: the explorer is a full browsing surface, and a
-    // half-height sheet would clip the file list for no reason. The container
-    // colour matches the screen's own background so the sheet edge is not a
-    // lighter band above the content.
+    if (!visible) return
+
+    // The sheet fills most of the height but stops short of the top, so the
+    // screen underneath stays visible above it and the sheet reads as raised over
+    // that screen rather than as a page in its own right. The fraction is the
+    // screen height, taken from the window, because the sheet's own column is
+    // unbounded and would otherwise wrap to the content.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.background,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(screenHeight * 0.92f)
+                // The sheet is anchored to the bottom; only the status bar needs
+                // clearing at the top of this box.
+                .windowInsetsPadding(WindowInsets.statusBars),
+        ) {
             content(false)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The trailing-edge sheet.
+ *
+ * Built by hand rather than with `ModalNavigationDrawer`, which in material3
+ * 1.4.0 only opens from the leading edge — it has no direction parameter, and the
+ * scrim-plus-slide it draws is the whole behaviour wanted. Doing it here gets the
+ * right edge the user asked for and keeps the motion on the shared springs.
+ */
 @Composable
-private fun ExplorerSideHost(
+private fun SideOverlay(
+    visible: Boolean,
     onDismiss: () -> Unit,
     content: @Composable (applyWindowInsets: Boolean) -> Unit,
 ) {
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scrimInteraction = remember { MutableInteractionSource() }
 
-    // The caller only mounts this host while the explorer is open, so it opens on
-    // composition. Crucially the dismiss listener must not fire for the *initial*
-    // Closed state — that fired `onDismiss` before the open animation began and
-    // unmounted the drawer immediately, which is why it appeared not to open.
-    // A one-shot flag records that the open has begun, so only a close *after*
-    // that dismisses.
-    var opened by remember { mutableStateOf(false) }
-    LaunchedEffect(drawerState) {
-        drawerState.open()
-        opened = true
-    }
-    val isOpen = drawerState.isOpen
-    LaunchedEffect(isOpen, opened) {
-        if (opened && !isOpen) onDismiss()
-    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Scrim: dims the screen behind and swallows taps, so a tap outside the
+        // sheet is what dismisses it. Rendered only with the sheet, so the screen
+        // underneath is fully interactive whenever the explorer is closed.
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(animationSpec = HermesMotion.effects()),
+            exit = fadeOut(animationSpec = HermesMotion.effects()),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
+                    .clickable(
+                        interactionSource = scrimInteraction,
+                        indication = null,
+                        onClickLabel = "Close files",
+                        onClick = onDismiss,
+                    ),
+            )
+        }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            ModalDrawerSheet(
-                modifier = Modifier.fillMaxWidth(0.92f),
-                drawerContainerColor = MaterialTheme.colorScheme.background,
+        AnimatedVisibility(
+            visible = visible,
+            modifier = Modifier.align(Alignment.CenterEnd),
+            enter = slideInHorizontally(
+                animationSpec = HermesMotion.spatial(),
+                // Starts fully off the right edge: the panel's own width is not
+                // known here, so it slides from beyond the full screen width.
+                initialOffsetX = { full -> full },
+            ),
+            exit = slideOutHorizontally(
+                animationSpec = HermesMotion.spatial(),
+                targetOffsetX = { full -> full },
+            ),
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.92f)
+                    .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    content(false)
-                }
+                content(false)
             }
-        },
-    ) {
-        // The real screen is composed beneath; a plain surface is the correct
-        // filler for the overlay layer rather than a second copy of anything.
-        Surface(
-            color = MaterialTheme.colorScheme.background,
-            modifier = Modifier.fillMaxSize(),
-        ) {}
+        }
     }
 }
