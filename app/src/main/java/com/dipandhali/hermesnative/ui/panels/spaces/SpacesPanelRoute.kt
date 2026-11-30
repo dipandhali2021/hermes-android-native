@@ -30,14 +30,18 @@ fun SpacesPanelRoute(
 ) {
     val activePath by sessionsViewModel.activeWorkspacePath.collectAsStateWithLifecycle()
 
-    // Both actions end in a navigation the screen cannot perform itself: use-as-
-    // current lands on the chat, browse-files on the explorer. The view model
-    // emits the resolved session id and this route turns it into a route.
+    // Both actions end in something the screen cannot do itself. Use-as-current on
+    // an open session changes where things are, not which screen is shown, so it
+    // only asks the Spaces list to re-read its rows — the active badge follows the
+    // current session's workspace, which just moved. Use-as-current with no session
+    // creates the session to show, and browse-files picks its own destination.
     LaunchedEffect(Unit) {
         sessionsViewModel.effects.collect { effect ->
             when (effect) {
                 is SessionsEffect.OpenFiles -> onOpenFiles(effect.sessionId)
                 is SessionsEffect.OpenSession -> onOpenSession(effect.sessionId)
+                // In place: refresh the marker, navigate nowhere.
+                is SessionsEffect.WorkspaceActivated -> spacesViewModel.load(force = true)
                 else -> Unit
             }
         }

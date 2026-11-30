@@ -42,6 +42,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -106,25 +107,31 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
             )
 
     /**
-     * The workspace the Spaces panel marks active: the current session's workspace,
+     * The workspace the Spaces panel marks active: the open session's workspace,
      * else the profile's last-used workspace.
      *
      * The WebUI derives this from its live session (`S.session.workspace`) because
-     * it always has one open. The app may not, so it falls back to `last` — the
-     * profile's last-used workspace as `/api/workspaces` reports it — which is the
-     * closest honest equivalent when no conversation is in view. The session list
-     * is recency-sorted, so its first row is the most recent conversation and thus
-     * the current one.
+     * it always has one open. The app keys off [ServerState.activeSessionId] — the
+     * session a chat actually has open — rather than merely the newest list row, so
+     * that "use as current" moves the marker to the space it just set, not to
+     * whichever conversation happens to sort first. With no session open it falls
+     * back to `last`, the profile's last-used workspace as `/api/workspaces`
+     * reports it, which is the closest honest equivalent when nothing is in view.
      */
     val activeWorkspacePath: StateFlow<String?> =
-        _state
-            .map { s ->
-                com.dipandhali.hermesnative.ui.panels.spaces.activeWorkspacePath(
-                    pending = s.sessions.firstOrNull()?.workspace,
-                    last = s.tools.workspaces.last,
-                )
+        combine(
+            serverState.activeSessionId,
+            _state.map { s -> s.sessions },
+            _state.map { s -> s.tools.workspaces.last },
+        ) { activeSessionId, sessions, lastUsed ->
+            val openWorkspace = activeSessionId?.let { id ->
+                sessions.firstOrNull { it.sessionId == id }?.workspace
             }
-            .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
+            com.dipandhali.hermesnative.ui.panels.spaces.activeWorkspacePath(
+                pending = openWorkspace,
+                last = lastUsed,
+            )
+        }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
 
     fun refresh() {
         // Blocking only when there is nothing to show yet; with rows present
@@ -665,10 +672,19 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
      *
      * The WebUI's Spaces panel marks a space active by switching the live session's
      * workspace to it (`switchToWorkspace`): with a session it POSTs
-     * `/api/session/update` to mutate that session in place, and with a blank page
-     * it first creates a session bound to the workspace. It is deliberately not a
-     * persisted "default workspace" — the active badge is whatever the current
-     * session points at.
+     * `/api/session/update` to mutate that session in place and stays on the same
+     * screen, and on a blank page it first creates a session bound to the
+     * workspace. It is deliberately not a persisted "default workspace" — the
+     * active badge is whatever the current session points at.
+     *
+     * "Current session" means the one [serverState] has open, not the newest row in
+     * the list: the list's first entry is whatever was used last, which is a
+     * different conversation and must not be retargeted behind the user's back.
+     *
+     * With an open session this stays put — the marker moves, the screen does not —
+     * which is why it reports [SessionsEffect.WorkspaceActivated] rather than
+     * navigating. With none, the new session is the one to show, so it reports
+     * [SessionsEffect.OpenSession].
      *
      * A blank [path] falls back to the profile's default workspace, exactly as the
      * WebUI does; if that is absent too there is nothing to activate.
@@ -678,18 +694,20 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
             ?: _state.value.tools.profiles.defaultWorkspace?.takeIf { it.isNotBlank() }
             ?: return
 
-        val existing = _state.value.sessions.firstOrNull()?.sessionId
-        if (existing != null) {
+        val current = serverState.currentSessionId
+        if (current != null) {
             viewModelScope.launch {
                 repository.updateContext(
-                    sessionId = existing,
+                    sessionId = current,
                     workspace = target,
                     model = _state.value.model,
                     provider = _state.value.modelProvider,
                 )
                     .onSuccess {
+                        // The session row's workspace changed, so the list the Spaces
+                        // screen reads its active marker from has to be re-fetched.
                         refresh()
-                        _effects.trySend(SessionsEffect.OpenSession(existing))
+                        _effects.trySend(SessionsEffect.WorkspaceActivated)
                     }
                     .onFailure { _effects.trySend(SessionsEffect.Message(it.toMessage())) }
             }
@@ -1515,6 +1533,14 @@ sealed interface SessionsEffect {
      * routes to Files rather than to the chat.
      */
     data class OpenFiles(val sessionId: String) : SessionsEffect
+
+    /**
+     * The current session's workspace changed in place (the WebUI's Activate on an
+     * open session). Nothing to navigate to — the screen the user is on is already
+     * the right one, and the session it belongs to did not change — so this is a
+     * signal to re-read state, not to move.
+     */
+    data object WorkspaceActivated : SessionsEffect
 
     /**
      * Open a session and immediately send [message] into it, with
