@@ -221,12 +221,11 @@ fun SpacesScreen(
             onDismiss = viewModel::closeDetail,
             onViewDiff = viewModel::viewDiff,
             onRestore = viewModel::askRestore,
-            onRename = {
-                // Rename happens in the row itself now, so the sheet has to get
-                // out of the way first or it would cover the field.
-                viewModel.openRename(space)
-                viewModel.closeDetail()
-            },
+            renaming = state.renameFor?.path != null && state.renameFor?.path == space.path,
+            renameError = state.renameError,
+            onRenameStart = { viewModel.openRename(space) },
+            onRenameConfirm = { name -> viewModel.rename(space.path.orEmpty(), name) },
+            onRenameCancel = viewModel::closeRename,
             onRemove = { viewModel.askRemove(space) },
             onUseAsCurrent = { space.path?.let(onUseAsCurrent) },
             onOpenFiles = { space.path?.let(onOpenFiles) },

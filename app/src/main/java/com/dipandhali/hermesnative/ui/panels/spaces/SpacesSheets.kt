@@ -15,9 +15,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -27,10 +31,12 @@ import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -42,13 +48,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dipandhali.hermesnative.core.model.CheckpointDto
@@ -75,13 +85,21 @@ fun SpaceDetailSheet(
     onDismiss: () -> Unit,
     onViewDiff: (CheckpointDto) -> Unit,
     onRestore: (CheckpointDto) -> Unit,
-    onRename: () -> Unit,
+    /** True while this space is the one being renamed in place. */
+    renaming: Boolean,
+    renameError: String?,
+    onRenameStart: () -> Unit,
+    onRenameConfirm: (String) -> Unit,
+    onRenameCancel: () -> Unit,
     onRemove: () -> Unit,
     onUseAsCurrent: () -> Unit,
     onOpenFiles: () -> Unit,
     onRetryCheckpoints: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // The draft lives here so both the field and the tick can read it. Seeded
+    // from the current name each time the header enters edit mode.
+    var draft by remember(space.path, renaming) { mutableStateOf(space.label) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -103,19 +121,61 @@ fun SpaceDetailSheet(
                         .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = space.label,
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = onRename) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Rename")
-                        }
-                        if (!isActive) {
-                            IconButton(onClick = onRemove) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Remove")
+                        if (renaming) {
+                            // Rename happens where the name was, inside the sheet
+                            // that is already open — tap the pencil, the title
+                            // becomes a field, and the same circular tick/cross
+                            // pair as the list row sits at its trailing edge.
+                            val focus = remember { FocusRequester() }
+                            LaunchedEffect(space.path) { focus.requestFocus() }
+                            OutlinedTextField(
+                                value = draft,
+                                onValueChange = { draft = it },
+                                singleLine = true,
+                                isError = renameError != null,
+                                placeholder = { Text("Space name") },
+                                textStyle = MaterialTheme.typography.titleMedium,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { onRenameConfirm(draft) },
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusRequester(focus),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            FilledIconButton(
+                                onClick = onRenameCancel,
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Cancel rename", Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            FilledIconButton(
+                                onClick = { onRenameConfirm(draft) },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(Icons.Rounded.Check, contentDescription = "Save name", Modifier.size(18.dp))
+                            }
+                        } else {
+                            Text(
+                                text = space.label,
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = onRenameStart) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Rename")
+                            }
+                            if (!isActive) {
+                                IconButton(onClick = onRemove) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Remove")
+                                }
                             }
                         }
                     }

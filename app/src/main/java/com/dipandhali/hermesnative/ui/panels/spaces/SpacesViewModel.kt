@@ -122,6 +122,11 @@ class SpacesViewModel @Inject constructor(
                 diff = null,
                 diffError = null,
                 restoreConfirmFor = null,
+                // Renaming started from the sheet lives in the sheet's header.
+                // Dismissing it without confirming must cancel the edit, not
+                // leave the list row behind it stuck as a text field.
+                renameFor = null,
+                renameError = null,
             )
         }
     }
