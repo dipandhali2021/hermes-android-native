@@ -6,6 +6,7 @@ import com.dipandhali.hermesnative.data.auth.AuthRepository
 import com.dipandhali.hermesnative.data.settings.ServerState
 import com.dipandhali.hermesnative.data.settings.SettingsStore
 import com.dipandhali.hermesnative.ui.theme.ThemeMode
+import com.dipandhali.hermesnative.ui.workspace.PickerPresentation
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +32,7 @@ class SettingsViewModel @Inject constructor(
                 it.copy(
                     themeMode = settings.themeMode.first(),
                     dynamicColor = settings.dynamicColor.first(),
+                    pickerPresentation = settings.pickerPresentation.first(),
                 )
             }
         }
@@ -46,6 +48,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setDynamicColor(enabled) }
     }
 
+    fun setPickerPresentation(presentation: PickerPresentation) {
+        _state.update { it.copy(pickerPresentation = presentation) }
+        viewModelScope.launch { settings.setPickerPresentation(presentation) }
+    }
+
     fun signOut() {
         viewModelScope.launch {
             auth.signOut()
@@ -58,5 +65,6 @@ data class SettingsUiState(
     val serverUrl: String? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
+    val pickerPresentation: PickerPresentation = PickerPresentation.SHEET,
     val signedOut: Boolean = false,
 )

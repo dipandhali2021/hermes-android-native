@@ -9,9 +9,11 @@ import com.dipandhali.hermesnative.core.net.SseClient
 import com.dipandhali.hermesnative.data.kanban.DefaultKanbanRepository
 import com.dipandhali.hermesnative.data.kanban.KanbanRepository
 import com.dipandhali.hermesnative.data.settings.HomeSessionFilterStore
+import com.dipandhali.hermesnative.data.settings.PickerPresentationStore
 import com.dipandhali.hermesnative.data.settings.PinnedPanelsStore
 import com.dipandhali.hermesnative.data.settings.ServerState
 import com.dipandhali.hermesnative.data.settings.SettingsStore
+import com.dipandhali.hermesnative.data.settings.ViewModeStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -37,6 +39,14 @@ object AppModule {
     @Provides
     @Singleton
     fun provideHomeSessionFilterStore(settings: SettingsStore): HomeSessionFilterStore = settings
+
+    @Provides
+    @Singleton
+    fun providePickerPresentationStore(settings: SettingsStore): PickerPresentationStore = settings
+
+    @Provides
+    @Singleton
+    fun provideViewModeStore(settings: SettingsStore): ViewModeStore = settings
 
     @Provides
     @Singleton
