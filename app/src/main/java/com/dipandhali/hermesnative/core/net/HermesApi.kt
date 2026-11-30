@@ -37,7 +37,12 @@ import com.dipandhali.hermesnative.core.model.LogsResponse
 import com.dipandhali.hermesnative.core.model.MemoryResponse
 import com.dipandhali.hermesnative.core.model.ModelsResponse
 import com.dipandhali.hermesnative.core.model.ProfilesResponse
+import com.dipandhali.hermesnative.core.model.RollbackDiffResponse
+import com.dipandhali.hermesnative.core.model.RollbackListResponse
+import com.dipandhali.hermesnative.core.model.RollbackRestoreRequest
+import com.dipandhali.hermesnative.core.model.RollbackRestoreResponse
 import com.dipandhali.hermesnative.core.model.SkillsResponse
+import com.dipandhali.hermesnative.core.model.WorkspaceReorderRequest
 import com.dipandhali.hermesnative.core.model.WorkspacesResponse
 import com.dipandhali.hermesnative.core.model.NewSessionRequest
 import com.dipandhali.hermesnative.core.model.NewSessionResponse
@@ -510,6 +515,50 @@ class HermesApi(private val client: OkHttpClient) {
             """{"path":${path.jsonString()}}""",
             WorkspaceMutationResponse.serializer(),
         )
+
+    /** Reorder by sending the paths in their new order; the server appends any omitted. */
+    suspend fun reorderWorkspaces(
+        baseUrl: String,
+        paths: List<String>,
+    ): Result<WorkspaceMutationResponse> = post(
+        baseUrl,
+        "api/workspaces/reorder",
+        json.encodeToString(WorkspaceReorderRequest.serializer(), WorkspaceReorderRequest(paths)),
+        WorkspaceMutationResponse.serializer(),
+    )
+
+    // ---- checkpoints (rollback) ----
+
+    suspend fun checkpoints(baseUrl: String, workspace: String): Result<RollbackListResponse> =
+        get(
+            baseUrl,
+            "api/rollback/list?workspace=${workspace.urlEncoded()}",
+            RollbackListResponse.serializer(),
+        )
+
+    suspend fun checkpointDiff(
+        baseUrl: String,
+        workspace: String,
+        checkpoint: String,
+    ): Result<RollbackDiffResponse> = get(
+        baseUrl,
+        "api/rollback/diff?workspace=${workspace.urlEncoded()}&checkpoint=${checkpoint.urlEncoded()}",
+        RollbackDiffResponse.serializer(),
+    )
+
+    suspend fun restoreCheckpoint(
+        baseUrl: String,
+        workspace: String,
+        checkpoint: String,
+    ): Result<RollbackRestoreResponse> = post(
+        baseUrl,
+        "api/rollback/restore",
+        json.encodeToString(
+            RollbackRestoreRequest.serializer(),
+            RollbackRestoreRequest(workspace, checkpoint),
+        ),
+        RollbackRestoreResponse.serializer(),
+    )
 
     // ---- workspace files (chat-only panel) ----
 
