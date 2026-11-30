@@ -88,6 +88,13 @@ fun FilesScreen(
     sessionId: String,
     onBack: () -> Unit,
     onOpenPreview: (String, String) -> Unit,
+    /**
+     * Whether the screen applies the window's safe-drawing insets itself. True as
+     * a full page; false inside a host that already handles them (the bottom sheet
+     * and the drawer), where re-applying them would inset the content a second
+     * time and leave a band above the top bar.
+     */
+    applyWindowInsets: Boolean = true,
     viewModel: FilesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -117,7 +124,8 @@ fun FilesScreen(
     }
 
     Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
+        contentWindowInsets = if (applyWindowInsets) WindowInsets.safeDrawing else WindowInsets(0),
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(

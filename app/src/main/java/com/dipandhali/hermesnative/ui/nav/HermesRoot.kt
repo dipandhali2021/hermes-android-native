@@ -563,11 +563,12 @@ private fun HermesNavHost(startDestination: String) {
             ExplorerHost(
                 presentation = presentation,
                 onDismiss = { navController.popBackStack() },
-            ) {
+            ) { applyWindowInsets ->
                 FilesScreen(
                     sessionId = sessionId,
                     onBack = { navController.popBackStack() },
                     onOpenPreview = { id, path -> navController.navigate(Routes.filePreview(id, path)) },
+                    applyWindowInsets = applyWindowInsets,
                     viewModel = filesViewModel,
                 )
             }
