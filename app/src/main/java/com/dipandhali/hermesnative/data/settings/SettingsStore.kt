@@ -10,8 +10,8 @@ import com.dipandhali.hermesnative.core.net.StoredCookie
 import com.dipandhali.hermesnative.domain.voice.VoiceInputMode
 import com.dipandhali.hermesnative.ui.sessions.SessionSource
 import com.dipandhali.hermesnative.ui.theme.ThemeMode
-import com.dipandhali.hermesnative.ui.workspace.PickerPresentation
-import com.dipandhali.hermesnative.ui.workspace.decodePickerPresentation
+import com.dipandhali.hermesnative.ui.files.ExplorerPresentation
+import com.dipandhali.hermesnative.ui.files.decodeExplorerPresentation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -33,7 +33,7 @@ private val Context.dataStore by preferencesDataStore(name = "hermes_settings")
 @Singleton
 class SettingsStore @Inject constructor(
     private val context: Context,
-) : PinnedPanelsStore, HomeSessionFilterStore, PickerPresentationStore, ViewModeStore {
+) : PinnedPanelsStore, HomeSessionFilterStore, ExplorerPresentationStore, ViewModeStore {
     private object Keys {
         val serverUrl = stringPreferencesKey("server_url")
         val cookies = stringPreferencesKey("cookies")
@@ -46,7 +46,7 @@ class SettingsStore @Inject constructor(
         val voiceInputMode = stringPreferencesKey("voice_input_mode")
         val pinnedPanels = stringPreferencesKey("pinned_panels")
         val homeSessionFilter = stringPreferencesKey("home_session_filter")
-        val pickerPresentation = stringPreferencesKey("picker_presentation")
+        val explorerPresentation = stringPreferencesKey("explorer_presentation")
         val filesViewMode = stringPreferencesKey("files_view_mode")
         val spacesViewMode = stringPreferencesKey("spaces_view_mode")
     }
@@ -85,12 +85,12 @@ class SettingsStore @Inject constructor(
         context.dataStore.edit { it[Keys.homeSessionFilter] = filter.name }
     }
 
-    override val pickerPresentation: Flow<PickerPresentation> = context.dataStore.data.map {
-        decodePickerPresentation(it[Keys.pickerPresentation])
+    override val explorerPresentation: Flow<ExplorerPresentation> = context.dataStore.data.map {
+        decodeExplorerPresentation(it[Keys.explorerPresentation])
     }
 
-    override suspend fun setPickerPresentation(presentation: PickerPresentation) {
-        context.dataStore.edit { it[Keys.pickerPresentation] = presentation.name }
+    override suspend fun setExplorerPresentation(presentation: ExplorerPresentation) {
+        context.dataStore.edit { it[Keys.explorerPresentation] = presentation.name }
     }
 
     override val filesViewMode: Flow<ViewMode> = context.dataStore.data.map {

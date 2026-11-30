@@ -378,7 +378,7 @@ data class SpacesUiState(
     val error: String? = null,
     val unavailable: String? = null,
     val spaces: List<WorkspaceDto> = emptyList(),
-    /** The profile's last-used workspace, for the "recent" hint. */
+    /** The profile's last-used workspace — the default the screen marks active. */
     val last: String? = null,
     val isReordering: Boolean = false,
     /** Rows or a grid of cards; remembered per screen in [ViewModeStore]. */

@@ -30,6 +30,29 @@ fun reorderPaths(paths: List<String>, from: Int, to: Int): List<String> {
 fun WorkspaceDto.reorderKey(): String? = path?.takeIf { it.isNotBlank() }
 
 /**
+ * Which workspace the registry marks active.
+ *
+ * The server never sets a per-row active flag on workspace rows, so the client
+ * resolves it: the workspace the next conversation is aimed at ([pending]) if the
+ * user has chosen one this session, otherwise the profile's last-used workspace
+ * ([last]) as `/api/workspaces` reports it. Both are normalised — a blank string
+ * is not a target — so a row is only ever marked when a real path matches.
+ *
+ * The WebUI derives the same thing from its live session's workspace; with no
+ * session on the Spaces screen, the last-used workspace is the closest honest
+ * equivalent, and it is the same "default location" the picker writes.
+ */
+fun activeWorkspacePath(pending: String?, last: String?): String? =
+    pending?.takeIf { it.isNotBlank() } ?: last?.takeIf { it.isNotBlank() }
+
+/**
+ * Whether [workspace] is the one [activePath] names. A path-less row is never
+ * active, so a malformed row cannot accidentally match a null target.
+ */
+fun WorkspaceDto.isActiveSpace(activePath: String?): Boolean =
+    path != null && path == activePath
+
+/**
  * The paths of [workspaces] in their current order, skipping any without a path.
  *
  * Rows without a path cannot be reordered server-side (the endpoint keys on

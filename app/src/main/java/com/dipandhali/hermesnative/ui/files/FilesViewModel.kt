@@ -7,14 +7,17 @@ import com.dipandhali.hermesnative.core.model.GitStatus
 import com.dipandhali.hermesnative.core.error.userMessage
 import com.dipandhali.hermesnative.core.net.ApiException
 import com.dipandhali.hermesnative.data.files.WorkspaceFilesRepository
+import com.dipandhali.hermesnative.data.settings.ExplorerPresentationStore
 import com.dipandhali.hermesnative.data.settings.ViewMode
 import com.dipandhali.hermesnative.data.settings.ViewModeStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -53,6 +56,7 @@ data class FilesUiState(
 class FilesViewModel @Inject constructor(
     private val files: WorkspaceFilesRepository,
     private val viewModeStore: ViewModeStore,
+    private val explorerPresentationStore: ExplorerPresentationStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(FilesUiState())
@@ -60,6 +64,14 @@ class FilesViewModel @Inject constructor(
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
+
+    /** How the explorer should open — read by the route, set in Settings. */
+    val explorerPresentation: StateFlow<ExplorerPresentation> =
+        explorerPresentationStore.explorerPresentation.stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            ExplorerPresentation.PAGE,
+        )
 
     init {
         // A remembered preference, collected rather than held locally.

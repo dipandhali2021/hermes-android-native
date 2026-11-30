@@ -6,12 +6,14 @@ import com.dipandhali.hermesnative.core.model.WorkspaceDto
 import com.dipandhali.hermesnative.data.settings.ViewMode
 import com.dipandhali.hermesnative.data.settings.decodeViewMode
 import com.dipandhali.hermesnative.ui.panels.spaces.checkpointSubtitle
+import com.dipandhali.hermesnative.ui.panels.spaces.activeWorkspacePath
+import com.dipandhali.hermesnative.ui.panels.spaces.isActiveSpace
 import com.dipandhali.hermesnative.ui.panels.spaces.orderedPaths
 import com.dipandhali.hermesnative.ui.panels.spaces.reorderPaths
 import com.dipandhali.hermesnative.ui.panels.spaces.restoreSummary
 import com.dipandhali.hermesnative.ui.panels.spaces.statusLabel
-import com.dipandhali.hermesnative.ui.workspace.PickerPresentation
-import com.dipandhali.hermesnative.ui.workspace.decodePickerPresentation
+import com.dipandhali.hermesnative.ui.files.ExplorerPresentation
+import com.dipandhali.hermesnative.ui.files.decodeExplorerPresentation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -125,19 +127,19 @@ class SpacesHelpersTest {
     }
 
     @Test
-    fun `picker presentation decodes and falls back to the sheet`() {
-        assertEquals(PickerPresentation.SIDE, decodePickerPresentation("side"))
-        assertEquals(PickerPresentation.PAGE, decodePickerPresentation("PAGE"))
-        assertEquals(PickerPresentation.SHEET, decodePickerPresentation(null))
-        assertEquals(PickerPresentation.SHEET, decodePickerPresentation("dialog"))
+    fun `explorer presentation decodes and falls back to the full page`() {
+        assertEquals(ExplorerPresentation.SIDE, decodeExplorerPresentation("side"))
+        assertEquals(ExplorerPresentation.SHEET, decodeExplorerPresentation("SHEET"))
+        assertEquals(ExplorerPresentation.PAGE, decodeExplorerPresentation(null))
+        assertEquals(ExplorerPresentation.PAGE, decodeExplorerPresentation("dialog"))
     }
 
     @Test
-    fun `the three presentations are distinct so the settings choice cannot collide`() {
-        val names = PickerPresentation.entries.map { it.name }
+    fun `the three explorer presentations are distinct so the settings choice cannot collide`() {
+        val names = ExplorerPresentation.entries.map { it.name }
         assertEquals(names.size, names.toSet().size)
         assertTrue(names.containsAll(listOf("SHEET", "SIDE", "PAGE")))
-        assertFalse(PickerPresentation.SHEET == PickerPresentation.PAGE)
+        assertFalse(ExplorerPresentation.SHEET == ExplorerPresentation.PAGE)
     }
 
     @Test
@@ -151,5 +153,38 @@ class SpacesHelpersTest {
     fun `an unknown workspace path is null rather than a blank key`() {
         assertNull(ws("").path?.takeIf { it.isNotBlank() })
         assertNull(WorkspaceDto(path = null).path?.takeIf { it.isNotBlank() })
+    }
+
+    // ---- active resolution ----
+
+    @Test
+    fun `the current session's workspace wins over the last-used one`() {
+        assertEquals("/session", activeWorkspacePath("/session", "/last"))
+    }
+
+    @Test
+    fun `with no session the last-used workspace is the active one`() {
+        assertEquals("/last", activeWorkspacePath(null, "/last"))
+    }
+
+    @Test
+    fun `a blank session workspace falls through to the last-used one`() {
+        assertEquals("/last", activeWorkspacePath("", "/last"))
+        assertEquals("/last", activeWorkspacePath("   ", "/last"))
+    }
+
+    @Test
+    fun `nothing to resolve is null, not an empty string`() {
+        assertNull(activeWorkspacePath(null, null))
+        assertNull(activeWorkspacePath("", ""))
+    }
+
+    @Test
+    fun `a row is active only when its path matches the resolved one`() {
+        assertTrue(ws("/a").isActiveSpace("/a"))
+        assertFalse(ws("/a").isActiveSpace("/b"))
+        // A path-less row never matches, even against a null target.
+        assertFalse(WorkspaceDto(path = null).isActiveSpace(null))
+        assertFalse(ws("/a").isActiveSpace(null))
     }
 }

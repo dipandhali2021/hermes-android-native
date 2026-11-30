@@ -10,25 +10,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -60,6 +65,8 @@ import com.dipandhali.hermesnative.ui.panels.scheduled.SEGMENT_GAP
 @Composable
 fun SpaceDetailSheet(
     space: WorkspaceDto,
+    /** Resolved by the caller: the server never sets a per-row active flag. */
+    isActive: Boolean,
     checkpoints: List<CheckpointDto>,
     isCheckpointsLoading: Boolean,
     checkpointsError: String?,
@@ -69,6 +76,8 @@ fun SpaceDetailSheet(
     onRestore: (CheckpointDto) -> Unit,
     onRename: () -> Unit,
     onRemove: () -> Unit,
+    onUseAsCurrent: () -> Unit,
+    onOpenFiles: () -> Unit,
     onRetryCheckpoints: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -103,18 +112,25 @@ fun SpaceDetailSheet(
                         IconButton(onClick = onRename) {
                             Icon(Icons.Rounded.Edit, contentDescription = "Rename")
                         }
-                        if (!space.active) {
+                        if (!isActive) {
                             IconButton(onClick = onRemove) {
                                 Icon(Icons.Rounded.Delete, contentDescription = "Remove")
                             }
                         }
                     }
-                    if (space.active) {
-                        Text(
-                            text = "Active",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                    if (isActive) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Text(
+                                text = "Active",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -125,8 +141,40 @@ fun SpaceDetailSheet(
                     FactRow(label = "Path", value = space.path ?: "—", mono = true)
                     FactRow(
                         label = "Status",
-                        value = if (space.active) "Active" else "Inactive",
+                        value = if (isActive) "Active" else "Inactive",
                     )
+                }
+            }
+
+            item(key = "space-actions") {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    // The point of this control: make this space the one the next
+                    // (or current) conversation uses, without going through the
+                    // picker. Hidden when it is already active — there is nothing
+                    // to change.
+                    if (!isActive) {
+                        FilledTonalButton(
+                            onClick = onUseAsCurrent,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Use as current", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenFiles,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Browse files", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
 

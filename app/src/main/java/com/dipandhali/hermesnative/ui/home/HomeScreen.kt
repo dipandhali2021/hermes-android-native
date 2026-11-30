@@ -144,6 +144,7 @@ import com.dipandhali.hermesnative.ui.chat.components.rememberKeyboardHeight
 import com.dipandhali.hermesnative.ui.chat.components.stageAttachments
 import com.dipandhali.hermesnative.ui.chat.components.voiceModeIcon
 import com.dipandhali.hermesnative.ui.panels.PanelKind
+import com.dipandhali.hermesnative.ui.panels.spaces.activeWorkspacePath
 import com.dipandhali.hermesnative.ui.sessions.SessionSource
 import com.dipandhali.hermesnative.ui.sessions.SessionsEffect
 import com.dipandhali.hermesnative.ui.sessions.SessionsViewModel
@@ -176,6 +177,7 @@ private const val RECENT_LIMIT = 5
 fun HomeScreen(
     onOpenSession: (String) -> Unit,
     onOpenSessionAndSend: (String, String, List<AttachmentDto>) -> Unit,
+    onOpenFiles: (String) -> Unit,
     onSeeAllSessions: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPanel: (PanelKind) -> Unit,
@@ -244,6 +246,10 @@ fun HomeScreen(
                 // navigation, or the chat screen never learns what to send.
                 is SessionsEffect.OpenSessionAndSend ->
                     onOpenSessionAndSend(effect.sessionId, effect.message, effect.attachments)
+                // The top-bar folder button: browse the workspace's files. The
+                // view model has ensured a session exists (the listing is
+                // session-scoped), so this is a plain navigation.
+                is SessionsEffect.OpenFiles -> onOpenFiles(effect.sessionId)
                 // A failure that is not shown is indistinguishable from a freeze —
                 // this screen has no transcript to render it into. Voice errors
                 // (permission, transcription) land here too.
@@ -305,15 +311,15 @@ fun HomeScreen(
                     )
                 },
                 actions = {
-                    // The current workspace, one tap from the top bar. The chip
-                    // in the composer does the same thing, but this is the
-                    // affordance the desktop app puts up top.
+                    // The workspace's files, one tap from the top bar — the same
+                    // explorer a chat reaches from its folder icon, opened here
+                    // on the workspace this screen would start a chat in.
                     IconButton(
-                        onClick = viewModel::openWorkspacePicker,
+                        onClick = viewModel::openFilesExplorer,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.FolderOpen,
-                            contentDescription = "Workspace",
+                            contentDescription = "Browse files",
                         )
                     }
                     // An icon rather than the word, per the desktop rail's own
@@ -544,12 +550,13 @@ fun HomeScreen(
 
         val workspaces = state.tools.workspaces
         if (workspaces.pickerOpen) {
-            val presentation by viewModel.pickerPresentation.collectAsStateWithLifecycle()
             WorkspacePicker(
-                presentation = presentation,
                 title = "Workspace",
                 state = workspaces,
-                highlightPath = workspaces.pendingPath,
+                // The pending pick wins (the user is choosing), else the profile's
+                // last-used workspace shows as the current default. Without the
+                // fallback nothing would be highlighted on first open.
+                highlightPath = activeWorkspacePath(workspaces.pendingPath, workspaces.last),
                 onPick = viewModel::pickWorkspace,
                 onWorktree = viewModel::startWorktreeChat,
                 onPathAdd = viewModel::openWorkspacePathDialog,

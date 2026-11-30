@@ -581,9 +581,7 @@ fun ChatScreen(
 
         val workspaces = state.tools.workspaces
         if (workspaces.pickerOpen) {
-            val presentation by viewModel.pickerPresentation.collectAsStateWithLifecycle()
             WorkspacePicker(
-                presentation = presentation,
                 title = "Chat workspace",
                 state = workspaces,
                 highlightPath = state.workspace,

@@ -126,11 +126,11 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    /** How the workspace picker should open — read by the screen, set in Settings. */
-    val pickerPresentation: StateFlow<com.dipandhali.hermesnative.ui.workspace.PickerPresentation> =
-        settings.pickerPresentation
+    /** How the file explorer should open — read by the screen, set in Settings. */
+    val explorerPresentation: StateFlow<com.dipandhali.hermesnative.ui.files.ExplorerPresentation> =
+        settings.explorerPresentation
             .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly,
-                com.dipandhali.hermesnative.ui.workspace.PickerPresentation.SHEET)
+                com.dipandhali.hermesnative.ui.files.ExplorerPresentation.PAGE)
 
     /**
      * Loads a session and renders its existing transcript.

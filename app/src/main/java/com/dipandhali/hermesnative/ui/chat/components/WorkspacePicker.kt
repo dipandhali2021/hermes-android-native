@@ -16,24 +16,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,7 +44,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dipandhali.hermesnative.core.model.WorkspaceDto
 import com.dipandhali.hermesnative.domain.composer.WorkspacesUiState
-import com.dipandhali.hermesnative.ui.workspace.PickerPresentation
 
 /**
  * The workspace registry: saved spaces with the active one highlighted, a
@@ -56,13 +51,12 @@ import com.dipandhali.hermesnative.ui.workspace.PickerPresentation
  * raw path, the full manager, and (on a live session) jumping to the Files panel.
  *
  * The content is presentation-agnostic ([WorkspacePickerBody]); this entry point
- * wraps it in whichever host the user configured in Settings. All three entry
- * points (home, chat, Spaces) go through here so behaviour cannot drift.
+ * wraps it in a modal bottom sheet. The presentation setting governs the file
+ * explorer, not this picker, which is always the sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorkspacePicker(
-    presentation: PickerPresentation,
     title: String,
     state: WorkspacesUiState,
     /** Path to highlight: the session target (chat) or the pending pick (home). */
@@ -76,53 +70,22 @@ fun WorkspacePicker(
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    when (presentation) {
-        PickerPresentation.SHEET -> SheetHost(onDismiss) {
-            WorkspacePickerBody(
-                title = title,
-                state = state,
-                highlightPath = highlightPath,
-                onPick = onPick,
-                onWorktree = onWorktree,
-                onPathAdd = onPathAdd,
-                onManage = onManage,
-                onBrowseFiles = onBrowseFiles,
-                onRetry = onRetry,
-            )
-        }
-
-        PickerPresentation.SIDE -> SideHost(onDismiss) {
-            WorkspacePickerBody(
-                title = title,
-                state = state,
-                highlightPath = highlightPath,
-                onPick = onPick,
-                onWorktree = onWorktree,
-                onPathAdd = onPathAdd,
-                onManage = onManage,
-                onBrowseFiles = onBrowseFiles,
-                onRetry = onRetry,
-            )
-        }
-
-        PickerPresentation.PAGE -> PageHost(title = title, onDismiss = onDismiss) {
-            WorkspacePickerBody(
-                title = title,
-                state = state,
-                highlightPath = highlightPath,
-                onPick = onPick,
-                onWorktree = onWorktree,
-                onPathAdd = onPathAdd,
-                onManage = onManage,
-                onBrowseFiles = onBrowseFiles,
-                onRetry = onRetry,
-                showTitle = false,
-            )
-        }
+    SheetHost(onDismiss) {
+        WorkspacePickerBody(
+            title = title,
+            state = state,
+            highlightPath = highlightPath,
+            onPick = onPick,
+            onWorktree = onWorktree,
+            onPathAdd = onPathAdd,
+            onManage = onManage,
+            onBrowseFiles = onBrowseFiles,
+            onRetry = onRetry,
+        )
     }
 }
 
-// ---- hosts ----
+// ---- host ----
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -133,64 +96,6 @@ private fun SheetHost(onDismiss: () -> Unit, body: @Composable () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.9f),
-        ) {
-            body()
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SideHost(onDismiss: () -> Unit, body: @Composable () -> Unit) {
-    val drawerState = androidx.compose.material3.rememberDrawerState(
-        androidx.compose.material3.DrawerValue.Closed,
-    )
-    // A side sheet is a drawer: it opens on composition (the caller only mounts
-    // it when the picker is open) and dismisses by swipe, scrim tap, or back —
-    // any of which closes it, and the close is what tells the caller to unmount.
-    androidx.compose.runtime.LaunchedEffect(drawerState) { drawerState.open() }
-    androidx.compose.runtime.LaunchedEffect(drawerState.currentValue) {
-        if (drawerState.currentValue == androidx.compose.material3.DrawerValue.Closed) {
-            onDismiss()
-        }
-    }
-
-    androidx.compose.material3.ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            androidx.compose.material3.ModalDrawerSheet(
-                modifier = Modifier.fillMaxWidth(0.9f),
-                drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                body()
-            }
-        },
-    ) {
-        // The overlay sits over whatever is behind; an empty surface is the
-        // correct filler because the real screen is composed beneath.
-        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {}
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PageHost(title: String, onDismiss: () -> Unit, body: @Composable () -> Unit) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { inner ->
-        androidx.compose.foundation.layout.Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner),
         ) {
             body()
         }
@@ -210,7 +115,6 @@ private fun WorkspacePickerBody(
     onManage: () -> Unit,
     onBrowseFiles: (() -> Unit)?,
     onRetry: () -> Unit,
-    showTitle: Boolean = true,
 ) {
     var query by remember { mutableStateOf("") }
 
@@ -219,14 +123,12 @@ private fun WorkspacePickerBody(
             .fillMaxSize()
             .padding(horizontal = 24.dp),
     ) {
-        if (showTitle) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-        }
+        Text(title, style = MaterialTheme.typography.titleMedium)
         Text(
             text = "Where this conversation's agent reads, writes and runs.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = if (showTitle) 2.dp else 8.dp),
+            modifier = Modifier.padding(top = 2.dp),
         )
 
         if (state.loading) {

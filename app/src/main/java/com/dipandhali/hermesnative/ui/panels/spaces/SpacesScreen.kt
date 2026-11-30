@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
@@ -62,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -88,8 +90,19 @@ import com.dipandhali.hermesnative.ui.panels.scheduled.segmentShape
 @Composable
 fun SpacesScreen(
     onBack: () -> Unit,
-    /** Opens the workspace picker (host-provided) for choosing the next chat's space. */
-    onOpenPicker: () -> Unit,
+    /** Opens the file explorer for [path]'s space (host-provided). */
+    onOpenFiles: (String) -> Unit,
+    /**
+     * Sets [path] as the workspace the next/current conversation uses — the same
+     * target the picker writes. Host-provided so this screen owns no chat state.
+     */
+    onUseAsCurrent: (String) -> Unit,
+    /**
+     * The workspace the screen marks active: the next conversation's target, which
+     * the route resolves from the sessions view model. Passed in rather than read
+     * from each row because the server's per-row flag is never set.
+     */
+    activePath: String? = null,
     viewModel: SpacesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -131,11 +144,13 @@ fun SpacesScreen(
                             },
                         )
                     }
-                    // Anywhere but chat, the workspace button opens the picker to
-                    // choose the space the next conversation will use — the same
-                    // "default location" the WebUI's home composer targets.
-                    IconButton(onClick = onOpenPicker) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = "Choose workspace")
+                    // The workspace's files, matching the explorer a chat reaches
+                    // from its own folder icon.
+                    IconButton(
+                        onClick = { activePath?.let(onOpenFiles) },
+                        enabled = activePath != null,
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = "Browse files")
                     }
                     IconButton(onClick = { viewModel.load(force = true) }) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
@@ -175,8 +190,8 @@ fun SpacesScreen(
                     }
                     else -> {
                         when (state.viewMode) {
-                            ViewMode.LIST -> SpaceList(state, viewModel)
-                            ViewMode.GRID -> SpaceGrid(state, viewModel)
+                            ViewMode.LIST -> SpaceList(state, activePath, viewModel, onOpenFiles, onUseAsCurrent)
+                            ViewMode.GRID -> SpaceGrid(state, activePath, viewModel)
                         }
                     }
                 }
@@ -189,6 +204,7 @@ fun SpacesScreen(
     state.detail?.let { space ->
         SpaceDetailSheet(
             space = space,
+            isActive = space.isActiveSpace(activePath),
             checkpoints = state.checkpoints,
             isCheckpointsLoading = state.isCheckpointsLoading,
             checkpointsError = state.checkpointsError,
@@ -198,6 +214,8 @@ fun SpacesScreen(
             onRestore = viewModel::askRestore,
             onRename = { viewModel.openRename(space) },
             onRemove = { viewModel.askRemove(space) },
+            onUseAsCurrent = { space.path?.let(onUseAsCurrent) },
+            onOpenFiles = { space.path?.let(onOpenFiles) },
             onRetryCheckpoints = { viewModel.loadCheckpoints(space.path.orEmpty()) },
         )
     }
@@ -257,7 +275,13 @@ fun SpacesScreen(
  * decided where the row belongs.
  */
 @Composable
-private fun SpaceList(state: SpacesUiState, viewModel: SpacesViewModel) {
+private fun SpaceList(
+    state: SpacesUiState,
+    activePath: String?,
+    viewModel: SpacesViewModel,
+    onOpenFiles: (String) -> Unit,
+    onUseAsCurrent: (String) -> Unit,
+) {
     var draggingIndex by remember { mutableIntStateOf(-1) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var menuFor by remember { mutableStateOf<String?>(null) }
@@ -274,7 +298,7 @@ private fun SpaceList(state: SpacesUiState, viewModel: SpacesViewModel) {
         ) { index, space ->
             SpaceRow(
                 space = space,
-                isActive = space.active,
+                isActive = space.isActiveSpace(activePath),
                 corner = segmentCornerFor(index, state.spaces.size),
                 dragging = draggingIndex == index,
                 dragOffset = if (draggingIndex == index) dragOffset else 0f,
@@ -283,6 +307,8 @@ private fun SpaceList(state: SpacesUiState, viewModel: SpacesViewModel) {
                 onOpen = { viewModel.openDetail(space) },
                 onRename = { viewModel.openRename(space) },
                 onRemove = { viewModel.askRemove(space) },
+                onUseAsCurrent = { space.path?.let(onUseAsCurrent) },
+                onOpenFiles = { space.path?.let(onOpenFiles) },
                 onDragStart = {
                     draggingIndex = index
                     dragOffset = 0f
@@ -320,7 +346,7 @@ private const val ROW_HEIGHT_DP = 72f
  * legible, which is the whole point of showing the path.
  */
 @Composable
-private fun SpaceGrid(state: SpacesUiState, viewModel: SpacesViewModel) {
+private fun SpaceGrid(state: SpacesUiState, activePath: String?, viewModel: SpacesViewModel) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -329,15 +355,19 @@ private fun SpaceGrid(state: SpacesUiState, viewModel: SpacesViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(state.spaces, key = { it.path ?: it.label }) { space ->
-            SpaceCard(space = space, onOpen = { viewModel.openDetail(space) })
+            SpaceCard(
+                space = space,
+                isActive = space.isActiveSpace(activePath),
+                onOpen = { viewModel.openDetail(space) },
+            )
         }
     }
 }
 
 @Composable
-private fun SpaceCard(space: WorkspaceDto, onOpen: () -> Unit) {
+private fun SpaceCard(space: WorkspaceDto, isActive: Boolean, onOpen: () -> Unit) {
     Surface(
-        color = if (space.active) {
+        color = if (isActive) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
@@ -355,7 +385,7 @@ private fun SpaceCard(space: WorkspaceDto, onOpen: () -> Unit) {
             Icon(
                 imageVector = Icons.Rounded.FolderOpen,
                 contentDescription = null,
-                tint = if (space.active) {
+                tint = if (isActive) {
                     MaterialTheme.colorScheme.onSecondaryContainer
                 } else {
                     MaterialTheme.colorScheme.primary
@@ -366,6 +396,7 @@ private fun SpaceCard(space: WorkspaceDto, onOpen: () -> Unit) {
                 Text(
                     text = space.label,
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -373,7 +404,7 @@ private fun SpaceCard(space: WorkspaceDto, onOpen: () -> Unit) {
                     Text(
                         text = it,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (space.active) {
+                        color = if (isActive) {
                             MaterialTheme.colorScheme.onSecondaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -399,6 +430,8 @@ private fun SpaceRow(
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onRemove: () -> Unit,
+    onUseAsCurrent: () -> Unit,
+    onOpenFiles: () -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
@@ -500,6 +533,18 @@ private fun SpaceRow(
                     expanded = menuFor == key,
                     onDismissRequest = { onMenuFor(null) },
                 ) {
+                    if (!isActive) {
+                        DropdownMenuItem(
+                            text = { Text("Use as current") },
+                            leadingIcon = { Icon(Icons.Rounded.CheckCircle, contentDescription = null) },
+                            onClick = { onMenuFor(null); onUseAsCurrent() },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Browse files") },
+                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                        onClick = { onMenuFor(null); onOpenFiles() },
+                    )
                     DropdownMenuItem(
                         text = { Text("Rename") },
                         leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
@@ -508,7 +553,7 @@ private fun SpaceRow(
                     DropdownMenuItem(
                         text = { Text("Remove") },
                         leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
-                        enabled = !space.active,
+                        enabled = !isActive,
                         onClick = { onMenuFor(null); onRemove() },
                     )
                 }

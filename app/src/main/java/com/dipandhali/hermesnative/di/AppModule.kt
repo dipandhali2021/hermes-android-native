@@ -8,8 +8,8 @@ import com.dipandhali.hermesnative.core.net.RawSseClient
 import com.dipandhali.hermesnative.core.net.SseClient
 import com.dipandhali.hermesnative.data.kanban.DefaultKanbanRepository
 import com.dipandhali.hermesnative.data.kanban.KanbanRepository
+import com.dipandhali.hermesnative.data.settings.ExplorerPresentationStore
 import com.dipandhali.hermesnative.data.settings.HomeSessionFilterStore
-import com.dipandhali.hermesnative.data.settings.PickerPresentationStore
 import com.dipandhali.hermesnative.data.settings.PinnedPanelsStore
 import com.dipandhali.hermesnative.data.settings.ServerState
 import com.dipandhali.hermesnative.data.settings.SettingsStore
@@ -42,7 +42,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun providePickerPresentationStore(settings: SettingsStore): PickerPresentationStore = settings
+    fun provideExplorerPresentationStore(settings: SettingsStore): ExplorerPresentationStore = settings
 
     @Provides
     @Singleton

@@ -43,7 +43,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dipandhali.hermesnative.BuildConfig
 import com.dipandhali.hermesnative.ui.theme.ThemeMode
-import com.dipandhali.hermesnative.ui.workspace.PickerPresentation
+import com.dipandhali.hermesnative.ui.files.ExplorerPresentation
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -140,11 +140,11 @@ fun SettingsScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            SectionHeader("Workspace picker")
+            SectionHeader("File explorer")
             ListItem(
                 headlineContent = { Text("Open as") },
                 supportingContent = {
-                    Text("How the workspace and file pickers appear, everywhere they open")
+                    Text("How the workspace file browser appears, everywhere it opens")
                 },
             )
             Row(
@@ -153,13 +153,13 @@ fun SettingsScreen(
                     .padding(horizontal = 16.dp, vertical = 4.dp),
             ) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    PickerPresentation.entries.forEachIndexed { index, presentation ->
+                    ExplorerPresentation.entries.forEachIndexed { index, presentation ->
                         SegmentedButton(
-                            selected = state.pickerPresentation == presentation,
-                            onClick = { viewModel.setPickerPresentation(presentation) },
+                            selected = state.explorerPresentation == presentation,
+                            onClick = { viewModel.setExplorerPresentation(presentation) },
                             shape = SegmentedButtonDefaults.itemShape(
                                 index = index,
-                                count = PickerPresentation.entries.size,
+                                count = ExplorerPresentation.entries.size,
                             ),
                         ) {
                             Text(presentation.label, maxLines = 1)
@@ -168,7 +168,7 @@ fun SettingsScreen(
                 }
             }
             Text(
-                text = state.pickerPresentation.hint,
+                text = state.explorerPresentation.hint,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),

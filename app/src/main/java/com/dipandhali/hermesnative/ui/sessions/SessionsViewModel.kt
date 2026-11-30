@@ -42,6 +42,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -95,14 +96,35 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
         loadProfileIdentity()
     }
 
-    /** How the workspace picker should open — read by the screen, set in Settings. */
-    val pickerPresentation: StateFlow<com.dipandhali.hermesnative.ui.workspace.PickerPresentation> =
-        settings.pickerPresentation
+    /** How the file explorer should open — read by the screen, set in Settings. */
+    val explorerPresentation: StateFlow<com.dipandhali.hermesnative.ui.files.ExplorerPresentation> =
+        settings.explorerPresentation
             .stateIn(
                 viewModelScope,
                 kotlinx.coroutines.flow.SharingStarted.Eagerly,
-                com.dipandhali.hermesnative.ui.workspace.PickerPresentation.SHEET,
+                com.dipandhali.hermesnative.ui.files.ExplorerPresentation.PAGE,
             )
+
+    /**
+     * The workspace the Spaces panel marks active: the current session's workspace,
+     * else the profile's last-used workspace.
+     *
+     * The WebUI derives this from its live session (`S.session.workspace`) because
+     * it always has one open. The app may not, so it falls back to `last` — the
+     * profile's last-used workspace as `/api/workspaces` reports it — which is the
+     * closest honest equivalent when no conversation is in view. The session list
+     * is recency-sorted, so its first row is the most recent conversation and thus
+     * the current one.
+     */
+    val activeWorkspacePath: StateFlow<String?> =
+        _state
+            .map { s ->
+                com.dipandhali.hermesnative.ui.panels.spaces.activeWorkspacePath(
+                    pending = s.sessions.firstOrNull()?.workspace,
+                    last = s.tools.workspaces.last,
+                )
+            }
+            .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
 
     fun refresh() {
         // Blocking only when there is nothing to show yet; with rows present
@@ -633,6 +655,99 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
                         )
                     }
                     loadPrompts()
+                }
+                .onFailure { _effects.trySend(SessionsEffect.Message(it.toMessage())) }
+        }
+    }
+
+    /**
+     * Makes [path] the workspace of the current session — the WebUI's "Activate".
+     *
+     * The WebUI's Spaces panel marks a space active by switching the live session's
+     * workspace to it (`switchToWorkspace`): with a session it POSTs
+     * `/api/session/update` to mutate that session in place, and with a blank page
+     * it first creates a session bound to the workspace. It is deliberately not a
+     * persisted "default workspace" — the active badge is whatever the current
+     * session points at.
+     *
+     * A blank [path] falls back to the profile's default workspace, exactly as the
+     * WebUI does; if that is absent too there is nothing to activate.
+     */
+    fun activateWorkspace(path: String) {
+        val target = path.takeIf { it.isNotBlank() }
+            ?: _state.value.tools.profiles.defaultWorkspace?.takeIf { it.isNotBlank() }
+            ?: return
+
+        val existing = _state.value.sessions.firstOrNull()?.sessionId
+        if (existing != null) {
+            viewModelScope.launch {
+                repository.updateContext(
+                    sessionId = existing,
+                    workspace = target,
+                    model = _state.value.model,
+                    provider = _state.value.modelProvider,
+                )
+                    .onSuccess {
+                        refresh()
+                        _effects.trySend(SessionsEffect.OpenSession(existing))
+                    }
+                    .onFailure { _effects.trySend(SessionsEffect.Message(it.toMessage())) }
+            }
+            return
+        }
+        viewModelScope.launch {
+            val pick = selection()
+            repository.create(
+                model = pick?.model,
+                provider = pick?.provider,
+                // The WebUI's blank-page switch is not deliberate New Chat intent,
+                // so it pins worktree:false rather than letting the profile decide.
+                worktree = false,
+                workspace = target,
+            )
+                .onSuccess { sessionId ->
+                    refresh()
+                    _effects.trySend(SessionsEffect.OpenSession(sessionId))
+                }
+                .onFailure { _effects.trySend(SessionsEffect.Message(it.toMessage())) }
+        }
+    }
+
+    /**
+     * Opens the workspace file explorer.
+     *
+     * The server's file listing is session-scoped (`/api/list` always takes a
+     * session id, and the WebUI's own explorer returns nothing without one), so
+     * browsing files means a session must exist.
+     *
+     * With no [targetWorkspace], the most recent session is reused when there is
+     * one — the explorer is a view of a workspace, not a new conversation — and a
+     * session is created in the active workspace otherwise. With a
+     * [targetWorkspace], a session is always created there: the workspace a
+     * session browses is fixed at creation, so reusing an unrelated session would
+     * silently show the wrong folder.
+     */
+    fun openFilesExplorer(targetWorkspace: String? = null) {
+        if (targetWorkspace == null) {
+            val existing = _state.value.sessions.firstOrNull()?.sessionId
+            if (existing != null) {
+                _effects.trySend(SessionsEffect.OpenFiles(existing))
+                return
+            }
+        }
+        viewModelScope.launch {
+            val pick = selection()
+            repository.create(
+                model = pick?.model,
+                provider = pick?.provider,
+                workspace = targetWorkspace ?: homeSendWorkspace(
+                    pendingWorkspace = _state.value.tools.workspaces.pendingPath,
+                    identityDefault = _state.value.tools.profiles.defaultWorkspace,
+                ),
+            )
+                .onSuccess { sessionId ->
+                    refresh()
+                    _effects.trySend(SessionsEffect.OpenFiles(sessionId))
                 }
                 .onFailure { _effects.trySend(SessionsEffect.Message(it.toMessage())) }
         }
@@ -1393,6 +1508,13 @@ class SessionsViewModel @Inject constructor(    private val repository: SessionR
 
 sealed interface SessionsEffect {
     data class OpenSession(val sessionId: String) : SessionsEffect
+
+    /**
+     * Open the workspace file explorer for [sessionId]. Separate from
+     * [OpenSession] because the explorer is its own destination; the caller
+     * routes to Files rather than to the chat.
+     */
+    data class OpenFiles(val sessionId: String) : SessionsEffect
 
     /**
      * Open a session and immediately send [message] into it, with

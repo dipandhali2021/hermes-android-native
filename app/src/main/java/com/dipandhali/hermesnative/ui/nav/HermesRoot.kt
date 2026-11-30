@@ -29,8 +29,10 @@ import androidx.navigation.navArgument
 import com.dipandhali.hermesnative.core.model.AttachmentDto
 import com.dipandhali.hermesnative.ui.chat.ChatScreen
 import com.dipandhali.hermesnative.ui.connect.ConnectScreen
+import com.dipandhali.hermesnative.ui.files.ExplorerHost
 import com.dipandhali.hermesnative.ui.files.FilePreviewScreen
 import com.dipandhali.hermesnative.ui.files.FilesScreen
+import com.dipandhali.hermesnative.ui.files.FilesViewModel
 import com.dipandhali.hermesnative.ui.panels.PanelKind
 import com.dipandhali.hermesnative.ui.panels.PanelScreen
 import com.dipandhali.hermesnative.ui.panels.scheduled.ScheduledJobsScreen
@@ -231,6 +233,7 @@ private fun HermesNavHost(startDestination: String) {
                 onOpenSessionAndSend = { sessionId, message, attachments ->
                     navController.navigate(Routes.chat(sessionId, message, attachments))
                 },
+                onOpenFiles = { sessionId -> navController.navigate(Routes.files(sessionId)) },
                 onSeeAllSessions = { navController.navigate(Routes.SESSIONS) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 onOpenPanel = { kind -> navController.navigate(Routes.panel(kind)) },
@@ -540,7 +543,11 @@ private fun HermesNavHost(startDestination: String) {
             } else if (kind == PanelKind.TASKS) {
                 ScheduledJobsScreen(onBack = { navController.popBackStack() })
             } else if (kind == PanelKind.SPACES) {
-                SpacesPanelRoute(onBack = { navController.popBackStack() })
+                SpacesPanelRoute(
+                    onBack = { navController.popBackStack() },
+                    onOpenSession = { sessionId -> navController.navigate(Routes.chat(sessionId)) },
+                    onOpenFiles = { sessionId -> navController.navigate(Routes.files(sessionId)) },
+                )
             } else {
                 PanelScreen(kind = kind, onBack = { navController.popBackStack() })
             }
@@ -551,11 +558,19 @@ private fun HermesNavHost(startDestination: String) {
             arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
         ) { entry ->
             val sessionId = entry.arguments?.getString("sessionId").orEmpty()
-            FilesScreen(
-                sessionId = sessionId,
-                onBack = { navController.popBackStack() },
-                onOpenPreview = { id, path -> navController.navigate(Routes.filePreview(id, path)) },
-            )
+            val filesViewModel: FilesViewModel = hiltViewModel()
+            val presentation by filesViewModel.explorerPresentation.collectAsStateWithLifecycle()
+            ExplorerHost(
+                presentation = presentation,
+                onDismiss = { navController.popBackStack() },
+            ) {
+                FilesScreen(
+                    sessionId = sessionId,
+                    onBack = { navController.popBackStack() },
+                    onOpenPreview = { id, path -> navController.navigate(Routes.filePreview(id, path)) },
+                    viewModel = filesViewModel,
+                )
+            }
         }
 
         composable(
