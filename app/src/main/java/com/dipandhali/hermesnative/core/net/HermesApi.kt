@@ -4,6 +4,14 @@ import com.dipandhali.hermesnative.core.error.DataError
 import com.dipandhali.hermesnative.core.model.AuthStatus
 import com.dipandhali.hermesnative.core.model.ChatStartRequest
 import com.dipandhali.hermesnative.core.model.ChatStartResponse
+import com.dipandhali.hermesnative.core.model.CronHistoryResponse
+import com.dipandhali.hermesnative.core.model.CronJobEnvelope
+import com.dipandhali.hermesnative.core.model.CronJobIdRequest
+import com.dipandhali.hermesnative.core.model.CronJobRequest
+import com.dipandhali.hermesnative.core.model.CronRunDetailResponse
+import com.dipandhali.hermesnative.core.model.CronStatusResponse
+import com.dipandhali.hermesnative.core.model.CronUpdateRequest
+import com.dipandhali.hermesnative.core.model.DeliveryOptionsResponse
 import com.dipandhali.hermesnative.core.model.HealthResponse
 import com.dipandhali.hermesnative.core.model.CronsResponse
 import com.dipandhali.hermesnative.core.model.InsightsResponse
@@ -89,6 +97,22 @@ import java.net.URLEncoder
 import javax.net.ssl.SSLException
 
 /**
+ * The one JSON configuration for the wire.
+ *
+ * `ignoreUnknownKeys` and `isLenient` let an older or newer server decode rather
+ * than fail; `explicitNulls = false` means an unset optional is *omitted*, which
+ * is how the client says "leave the server's value" instead of "clear it".
+ * Tests decode and encode through this same instance so a change here cannot
+ * silently stop being covered.
+ */
+internal val HermesJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    explicitNulls = false
+    encodeDefaults = true
+}
+
+/**
  * The only place HTTP happens, and the only place failures become [DataError].
  *
  * Written against OkHttp directly rather than Retrofit: every call is a single
@@ -99,12 +123,7 @@ import javax.net.ssl.SSLException
  */
 class HermesApi(private val client: OkHttpClient) {
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        explicitNulls = false
-        encodeDefaults = true
-    }
+    private val json = HermesJson
 
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
@@ -353,8 +372,93 @@ class HermesApi(private val client: OkHttpClient) {
     suspend fun skills(baseUrl: String): Result<SkillsResponse> =
         get(baseUrl, "api/skills", SkillsResponse.serializer())
 
-    suspend fun crons(baseUrl: String): Result<CronsResponse> =
-        get(baseUrl, "api/crons", CronsResponse.serializer())
+    suspend fun crons(baseUrl: String, allProfiles: Boolean = false): Result<CronsResponse> =
+        get(
+            baseUrl,
+            "api/crons" + if (allProfiles) "?all_profiles=1" else "",
+            CronsResponse.serializer(),
+        )
+
+    // ---------- Scheduled jobs (full CRUD, mirrors the WebUI Tasks tab) ----------
+
+    suspend fun cronDeliveryOptions(baseUrl: String): Result<DeliveryOptionsResponse> =
+        get(baseUrl, "api/crons/delivery-options", DeliveryOptionsResponse.serializer())
+
+    suspend fun createCron(baseUrl: String, body: CronJobRequest): Result<CronJobEnvelope> =
+        post(
+            baseUrl,
+            "api/crons/create",
+            json.encodeToString(CronJobRequest.serializer(), body),
+            CronJobEnvelope.serializer(),
+        )
+
+    suspend fun updateCron(baseUrl: String, body: CronUpdateRequest): Result<CronJobEnvelope> =
+        post(
+            baseUrl,
+            "api/crons/update",
+            json.encodeToString(CronUpdateRequest.serializer(), body),
+            CronJobEnvelope.serializer(),
+        )
+
+    suspend fun deleteCron(baseUrl: String, jobId: String): Result<CronJobEnvelope> =
+        post(
+            baseUrl,
+            "api/crons/delete",
+            json.encodeToString(CronJobIdRequest.serializer(), CronJobIdRequest(jobId)),
+            CronJobEnvelope.serializer(),
+        )
+
+    suspend fun runCron(baseUrl: String, jobId: String): Result<CronJobEnvelope> =
+        post(
+            baseUrl,
+            "api/crons/run",
+            json.encodeToString(CronJobIdRequest.serializer(), CronJobIdRequest(jobId)),
+            CronJobEnvelope.serializer(),
+        )
+
+    suspend fun pauseCron(baseUrl: String, jobId: String): Result<CronJobEnvelope> =
+        post(
+            baseUrl,
+            "api/crons/pause",
+            json.encodeToString(CronJobIdRequest.serializer(), CronJobIdRequest(jobId)),
+            CronJobEnvelope.serializer(),
+        )
+
+    suspend fun resumeCron(baseUrl: String, jobId: String): Result<CronJobEnvelope> =
+        post(
+            baseUrl,
+            "api/crons/resume",
+            json.encodeToString(CronJobIdRequest.serializer(), CronJobIdRequest(jobId)),
+            CronJobEnvelope.serializer(),
+        )
+
+    suspend fun cronHistory(
+        baseUrl: String,
+        jobId: String,
+        offset: Int = 0,
+        limit: Int = 50,
+    ): Result<CronHistoryResponse> = get(
+        baseUrl,
+        "api/crons/history?job_id=${jobId.urlEncoded()}&offset=$offset&limit=$limit",
+        CronHistoryResponse.serializer(),
+    )
+
+    suspend fun cronRunDetail(
+        baseUrl: String,
+        jobId: String,
+        filename: String,
+    ): Result<CronRunDetailResponse> = get(
+        baseUrl,
+        "api/crons/run?job_id=${jobId.urlEncoded()}&filename=${filename.urlEncoded()}",
+        CronRunDetailResponse.serializer(),
+    )
+
+    suspend fun cronStatus(baseUrl: String, jobId: String): Result<CronStatusResponse> =
+        get(
+            baseUrl,
+            "api/crons/status?job_id=${jobId.urlEncoded()}",
+            CronStatusResponse.serializer(),
+        )
 
     suspend fun memory(baseUrl: String): Result<MemoryResponse> =
         get(baseUrl, "api/memory", MemoryResponse.serializer())

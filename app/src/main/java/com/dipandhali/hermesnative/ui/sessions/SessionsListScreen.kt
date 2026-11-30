@@ -16,13 +16,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import com.dipandhali.hermesnative.ui.panels.scheduled.SEGMENT_GAP
+import com.dipandhali.hermesnative.ui.panels.scheduled.SegmentCorner
+import com.dipandhali.hermesnative.ui.panels.scheduled.segmentCornerFor
+import com.dipandhali.hermesnative.ui.panels.scheduled.segmentShape
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -40,6 +45,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
@@ -75,6 +81,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,9 +90,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dipandhali.hermesnative.core.model.SessionRow
+import com.dipandhali.hermesnative.ui.components.AutoSizeText
 
 /**
  * The default screen: every session.
@@ -180,10 +189,15 @@ fun SessionsListScreen(
         Box(Modifier.fillMaxSize().padding(inner)) {
             Column(Modifier.fillMaxSize()) {
                 // Search and the project picker are both filters over the same
-                // list and they combine, so they share a row: search takes the
-                // width it needs, the picker stays small on the right and is the
-                // active project's own name and colour. On its own full-width
-                // row the picker read as a section header, not a control.
+                // list and they combine, so they share a row.
+                //
+                // Collapsed, search is a plain button holding only the magnifier:
+                // a full-width empty text field spent half the row showing nothing
+                // but its placeholder. Expanded, it is the ordinary field again —
+                // same height, same placeholder on one line — and the picker gives
+                // up width to it rather than being squeezed into two-line labels.
+                var searchExpanded by rememberSaveable { mutableStateOf(false) }
+                val searchActive = searchExpanded || state.query.isNotBlank()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -191,21 +205,99 @@ fun SessionsListScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(
-                        value = state.query,
-                        onValueChange = viewModel::onSearchChange,
-                        placeholder = { Text("Search sessions") },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.extraLarge,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ProjectFilterButton(
-                        label = state.projectFilterLabel(),
-                        // The active project's colour, so the filtered state is
-                        // identifiable at a glance; All/Unassigned carry none.
-                        dotColor = state.activeProjectColor(),
-                        onClick = viewModel::openProjectSheet,
-                    )
+                    if (searchActive) {
+                        OutlinedTextField(
+                            value = state.query,
+                            onValueChange = viewModel::onSearchChange,
+                            placeholder = {
+                                // One line, always: a wrapped placeholder doubled
+                                // the field's height for no added information.
+                                Text(
+                                    text = "Search sessions",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.extraLarge,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = {
+                                        viewModel.onSearchChange("")
+                                        searchExpanded = false
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Close search",
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                // The larger share: while typing, search is the
+                                // control in use, so the picker gives up some
+                                // width — but not so much that the picker's own
+                                // label has to wrap onto a second line.
+                                .weight(1.35f)
+                                .heightIn(min = 56.dp),
+                        )
+                        ProjectFilterButton(
+                            label = state.projectFilterLabel(),
+                            dotColor = state.activeProjectColor(),
+                            modifier = Modifier.weight(1f),
+                            onClick = viewModel::openProjectSheet,
+                        )
+                    } else {
+                        // The collapsed affordance, as a wide target containing
+                        // only the icon. A 48dp square left the picker owning
+                        // almost the whole row, which read as the icon being a
+                        // stray afterthought rather than a control.
+                        //
+                        // A fixed 56dp height — the same as the expanded field —
+                        // so the row does not change height when search opens.
+                        // It is a fixed height rather than a fill because the
+                        // filter row's height is its tallest child, and a fill
+                        // would stretch the button to whatever the picker grew to.
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            shape = MaterialTheme.shapes.extraLarge,
+                            modifier = Modifier
+                                .weight(1.2f)
+                                .height(56.dp)
+                                .clip(MaterialTheme.shapes.extraLarge)
+                                .clickable { searchExpanded = true },
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Search sessions",
+                                    // The scheme's primary, so the icon reads as
+                                    // the blue accent it was before the row was
+                                    // reworked rather than as flat body text.
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        ProjectFilterButton(
+                            label = state.projectFilterLabel(),
+                            dotColor = state.activeProjectColor(),
+                            modifier = Modifier.weight(1.3f),
+                            onClick = viewModel::openProjectSheet,
+                        )
+                    }
                 }
 
                 // All / Chats / CLI. Search ignores this and spans both buckets;
@@ -326,11 +418,17 @@ fun SessionsListScreen(
                                 top = 8.dp,
                                 bottom = 24.dp,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            // Seams a hairline apart inside a group; the blank spacer
+                            // items below separate the groups themselves.
+                            verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP),
                         ) {
-                            items(state.sessionsVisible, key = { it.sessionId }) { row ->
+                            itemsIndexed(
+                                state.sessionsVisible,
+                                key = { _, row -> row.sessionId },
+                            ) { index, row ->
                                 SessionCard(
                                     row = row,
+                                    corner = segmentCornerFor(index, state.sessionsVisible.size),
                                     busy = state.busySessionId == row.sessionId,
                                     selectionMode = state.selectionMode,
                                     selected = row.sessionId in state.selected,
@@ -356,6 +454,9 @@ fun SessionsListScreen(
                                 )
                             }
 
+                            // The archived toggle carries its own top padding and is
+                            // centred, so it needs no group spacer of its own — it is
+                            // not a row and must not share the group's seams.
                             item(key = "archived-toggle") {
                                 ArchivedToggle(
                                     total = state.archivedTotal,
@@ -373,9 +474,13 @@ fun SessionsListScreen(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                                     )
                                 }
-                                items(state.archivedRows, key = { "arch-${it.sessionId}" }) { row ->
+                                itemsIndexed(
+                                    state.archivedRows,
+                                    key = { _, row -> "arch-${row.sessionId}" },
+                                ) { index, row ->
                                     SessionCard(
                                         row = row,
+                                        corner = segmentCornerFor(index, state.archivedRows.size),
                                         busy = state.busySessionId == row.sessionId,
                                         selectionMode = false,
                                         selected = false,
@@ -560,13 +665,22 @@ private fun SelectionTopBar(
  *
  * It shows only the active project's short label, tints when a specific project
  * is filtered, and carries that project's colour dot so the narrowing is visible
- * without opening the sheet. Its width is capped so a long project name truncates
- * instead of squeezing the search field beside it.
+ * without opening the sheet.
+ *
+ * A label must never truncate: "Unassigned" cut to "Unassi…" is unreadable, and
+ * the picker is the screen's primary control, so it is allowed to be as wide as
+ * it needs. Long project names wrap onto a second or third line and the font
+ * shrinks to fit those lines before the button grows, so a name stays complete
+ * rather than being clipped.
+ *
+ * Its height is fixed at the expanded field's 56dp so the filter row keeps the
+ * same height whether or not search is open — expanding must not nudge the list.
  */
 @Composable
 private fun ProjectFilterButton(
     label: String,
     dotColor: String?,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val active = dotColor != null
@@ -582,11 +696,8 @@ private fun ProjectFilterButton(
             MaterialTheme.colorScheme.onSurfaceVariant
         },
         shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier
-            .widthIn(max = 132.dp)
-            // Match the search field's height so the two sit on one line rather
-            // than the button floating short beside a 56dp text field.
-            .heightIn(min = 56.dp)
+        modifier = modifier
+            .height(56.dp)
             .clip(MaterialTheme.shapes.extraLarge)
             .clickable(onClick = onClick),
     ) {
@@ -611,12 +722,14 @@ private fun ProjectFilterButton(
                     modifier = Modifier.size(16.dp),
                 )
             }
-            Text(
+            AutoSizeText(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                minTextSize = 10.sp,
+                // Two lines is the most it is allowed before the font gives way;
+                // the button shares its row, so a taller label would grow the row.
+                maxLines = 2,
+                modifier = Modifier.weight(1f),
             )
             Icon(
                 imageVector = Icons.Rounded.ExpandMore,
@@ -653,6 +766,7 @@ private fun ArchivedToggle(total: Int, showing: Boolean, onToggle: () -> Unit) {
 @Composable
 private fun SessionCard(
     row: SessionRow,
+    corner: SegmentCorner,
     busy: Boolean,
     selectionMode: Boolean,
     selected: Boolean,
@@ -679,14 +793,14 @@ private fun SessionCard(
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
-        shape = MaterialTheme.shapes.large,
+        shape = segmentShape(corner),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
+            .clip(segmentShape(corner))
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 14.dp, bottom = 14.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {

@@ -52,26 +52,14 @@ class PanelsViewModel @Inject constructor(
 
         viewModelScope.launch {
             when (kind) {
-                // Kanban is routed to its own board, not this loader.
-                PanelKind.KANBAN -> _state.update { it.copy(isLoading = false) }
+                // Tasks have their own screen and view model; this loader never
+                // renders them, so it must not fetch them either.
+                PanelKind.KANBAN, PanelKind.TASKS -> _state.update { it.copy(isLoading = false) }
 
                 PanelKind.SKILLS -> repository.skills().fold(
                     onSuccess = { list ->
                         _state.update {
                             it.copy(isLoading = false, skills = list, unavailable = null)
-                        }
-                    },
-                    onFailure = ::fail,
-                )
-
-                PanelKind.TASKS -> repository.crons().fold(
-                    onSuccess = { result ->
-                        _state.update {
-                            it.copy(
-                                isLoading = false,
-                                jobs = (result as? PanelResult.Content)?.value ?: emptyList(),
-                                unavailable = (result as? PanelResult.Unavailable)?.reason,
-                            )
                         }
                     },
                     onFailure = ::fail,
@@ -187,7 +175,6 @@ data class PanelsUiState(
     /** Set when the server is healthy but has nothing provisioned for this panel. */
     val unavailable: String? = null,
     val skills: List<com.dipandhali.hermesnative.core.model.SkillDto> = emptyList(),
-    val jobs: List<com.dipandhali.hermesnative.core.model.CronJobDto> = emptyList(),
     val memory: List<Pair<String, String>> = emptyList(),
     val workspaces: List<com.dipandhali.hermesnative.core.model.WorkspaceDto> = emptyList(),
     val profiles: List<com.dipandhali.hermesnative.core.model.ProfileDto> = emptyList(),

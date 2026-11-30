@@ -41,7 +41,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import com.dipandhali.hermesnative.ui.panels.scheduled.SEGMENT_GAP
+import com.dipandhali.hermesnative.ui.panels.scheduled.SegmentCorner
+import com.dipandhali.hermesnative.ui.panels.scheduled.segmentCornerFor
+import com.dipandhali.hermesnative.ui.panels.scheduled.segmentShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -439,13 +443,20 @@ fun HomeScreen(
                                 top = 8.dp,
                                 bottom = 72.dp,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            // One group, seams a hairline apart, matching the tasks
+                            // list and the detail sheet.
+                            verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP),
                         ) {
-                            items(
-                                recent.take(RECENT_LIMIT),
-                                key = { it.sessionId },
-                            ) { row ->
-                                RecentSessionRow(row = row, onClick = { viewModel.open(row) })
+                            val shown = recent.take(RECENT_LIMIT)
+                            itemsIndexed(
+                                shown,
+                                key = { _, row -> row.sessionId },
+                            ) { index, row ->
+                                RecentSessionRow(
+                                    row = row,
+                                    corner = segmentCornerFor(index, shown.size),
+                                    onClick = { viewModel.open(row) },
+                                )
                             }
                         }
                     }
@@ -932,17 +943,17 @@ private fun HomeComposer(
 }
 
 @Composable
-private fun RecentSessionRow(row: SessionRow, onClick: () -> Unit) {
+private fun RecentSessionRow(row: SessionRow, corner: SegmentCorner, onClick: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.large,
+        shape = segmentShape(corner),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
+            .clip(segmentShape(corner))
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
