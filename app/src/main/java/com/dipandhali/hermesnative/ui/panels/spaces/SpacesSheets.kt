@@ -447,44 +447,6 @@ fun RemoveSpaceDialog(
     )
 }
 
-@Composable
-fun RenameSpaceDialog(
-    space: WorkspaceDto,
-    isSaving: Boolean,
-    error: String?,
-    onRename: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var name by remember(space.path) { mutableStateOf(space.label) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Rename space") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    label = { Text("Name") },
-                    isError = error != null,
-                )
-                if (error != null) {
-                    Text(
-                        text = error,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onRename(name) }, enabled = !isSaving) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
 /**
  * The add-space form: a path, an optional name, and create-if-missing.
  *

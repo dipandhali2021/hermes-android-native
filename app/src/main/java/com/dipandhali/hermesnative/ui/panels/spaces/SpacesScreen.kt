@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +27,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
@@ -41,9 +45,12 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -61,16 +68,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dipandhali.hermesnative.core.model.WorkspaceDto
 import com.dipandhali.hermesnative.data.settings.ViewMode
-import com.dipandhali.hermesnative.ui.chat.components.WorkspacePicker
 import com.dipandhali.hermesnative.ui.panels.scheduled.SEGMENT_GAP
 import com.dipandhali.hermesnative.ui.panels.scheduled.SegmentCorner
 import com.dipandhali.hermesnative.ui.panels.scheduled.segmentCornerFor
@@ -212,7 +221,12 @@ fun SpacesScreen(
             onDismiss = viewModel::closeDetail,
             onViewDiff = viewModel::viewDiff,
             onRestore = viewModel::askRestore,
-            onRename = { viewModel.openRename(space) },
+            onRename = {
+                // Rename happens in the row itself now, so the sheet has to get
+                // out of the way first or it would cover the field.
+                viewModel.openRename(space)
+                viewModel.closeDetail()
+            },
             onRemove = { viewModel.askRemove(space) },
             onUseAsCurrent = { space.path?.let(onUseAsCurrent) },
             onOpenFiles = { space.path?.let(onOpenFiles) },
@@ -246,16 +260,6 @@ fun SpacesScreen(
             onQuery = viewModel::suggestPaths,
             onAdd = viewModel::add,
             onDismiss = viewModel::closeAdd,
-        )
-    }
-
-    state.renameFor?.let { space ->
-        RenameSpaceDialog(
-            space = space,
-            isSaving = state.isSaving,
-            error = state.renameError,
-            onRename = { name -> viewModel.rename(space.path.orEmpty(), name) },
-            onDismiss = viewModel::closeRename,
         )
     }
 
@@ -305,9 +309,13 @@ private fun SpaceList(
                 dragging = draggingIndex == index,
                 dragOffset = if (draggingIndex == index) dragOffset else 0f,
                 menuFor = menuFor,
+                renaming = state.renameFor?.path != null && state.renameFor?.path == space.path,
+                renameError = state.renameError,
                 onMenuFor = { menuFor = it },
                 onOpen = { viewModel.openDetail(space) },
                 onRename = { viewModel.openRename(space) },
+                onRenameConfirm = { name -> viewModel.rename(space.path.orEmpty(), name) },
+                onRenameCancel = viewModel::closeRename,
                 onRemove = { viewModel.askRemove(space) },
                 onUseAsCurrent = { space.path?.let(onUseAsCurrent) },
                 onOpenFiles = { space.path?.let(onOpenFiles) },
@@ -428,9 +436,14 @@ private fun SpaceRow(
     dragging: Boolean,
     dragOffset: Float,
     menuFor: String?,
+    /** True when this row is the one being renamed in place. */
+    renaming: Boolean,
+    renameError: String?,
     onMenuFor: (String?) -> Unit,
     onOpen: () -> Unit,
     onRename: () -> Unit,
+    onRenameConfirm: (String) -> Unit,
+    onRenameCancel: () -> Unit,
     onRemove: () -> Unit,
     onUseAsCurrent: () -> Unit,
     onOpenFiles: () -> Unit,
@@ -440,6 +453,10 @@ private fun SpaceRow(
     onDragCancel: () -> Unit,
 ) {
     val key = space.path ?: space.label
+    // The rename field's text lives at the row scope so both the field and the
+    // tick can see it; it is seeded from the current name each time the row
+    // enters edit mode.
+    var draft by remember(space.path, renaming) { mutableStateOf(space.label) }
     Surface(
         color = if (dragging) {
             MaterialTheme.colorScheme.surfaceContainerHighest
@@ -452,7 +469,9 @@ private fun SpaceRow(
             .fillMaxWidth()
             .height(ROW_HEIGHT_DP.dp)
             .graphicsLayer { translationY = dragOffset }
-            .clickable { onOpen() },
+            // A row being renamed is in edit mode: tapping it must not open the
+            // detail behind the field.
+            .clickable(enabled = !renaming) { onOpen() },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -494,70 +513,125 @@ private fun SpaceRow(
                     .weight(1f)
                     .padding(start = 12.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = space.label,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                if (renaming) {
+                    // Inline edit: the field takes the name's place in the row, so
+                    // the answer is typed where the name was, not in a dialog
+                    // floating over the whole app.
+                    val focus = remember { FocusRequester() }
+                    LaunchedEffect(space.path) { focus.requestFocus() }
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        singleLine = true,
+                        isError = renameError != null,
+                        placeholder = { Text("Space name") },
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = { onRenameConfirm(draft) },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focus),
                     )
-                    if (isActive) {
-                        Spacer(Modifier.size(8.dp))
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = MaterialTheme.shapes.small,
-                        ) {
-                            Text(
-                                text = "Active",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = space.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (isActive) {
+                            Spacer(Modifier.size(8.dp))
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Text(
+                                    text = "Active",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                     }
-                }
-                space.path?.takeIf { it.isNotBlank() }?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Box {
-                IconButton(onClick = { onMenuFor(if (menuFor == key) null else key) }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "More actions")
-                }
-                DropdownMenu(
-                    expanded = menuFor == key,
-                    onDismissRequest = { onMenuFor(null) },
-                ) {
-                    if (!isActive) {
-                        DropdownMenuItem(
-                            text = { Text("Use as current") },
-                            leadingIcon = { Icon(Icons.Rounded.CheckCircle, contentDescription = null) },
-                            onClick = { onMenuFor(null); onUseAsCurrent() },
+                    space.path?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text("Browse files") },
-                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
-                        onClick = { onMenuFor(null); onOpenFiles() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Rename") },
-                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                        onClick = { onMenuFor(null); onRename() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Remove") },
-                        leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
-                        enabled = !isActive,
-                        onClick = { onMenuFor(null); onRemove() },
-                    )
+                }
+            }
+            if (renaming) {
+                // Circular tick and cross, sized as one control at the row's
+                // trailing edge — the confirm/dismiss pair for the field.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledIconButton(
+                        onClick = { onRenameCancel() },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Cancel rename",
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(Modifier.size(8.dp))
+                    FilledIconButton(
+                        onClick = { onRenameConfirm(draft) },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = "Save name",
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            } else {
+                Box {
+                    IconButton(onClick = { onMenuFor(if (menuFor == key) null else key) }) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "More actions")
+                    }
+                    DropdownMenu(
+                        expanded = menuFor == key,
+                        onDismissRequest = { onMenuFor(null) },
+                    ) {
+                        if (!isActive) {
+                            DropdownMenuItem(
+                                text = { Text("Use as current") },
+                                leadingIcon = { Icon(Icons.Rounded.CheckCircle, contentDescription = null) },
+                                onClick = { onMenuFor(null); onUseAsCurrent() },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Browse files") },
+                            leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                            onClick = { onMenuFor(null); onOpenFiles() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Rename") },
+                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                            onClick = { onMenuFor(null); onRename() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Remove") },
+                            leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
+                            enabled = !isActive,
+                            onClick = { onMenuFor(null); onRemove() },
+                        )
+                    }
                 }
             }
         }

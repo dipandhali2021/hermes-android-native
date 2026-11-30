@@ -334,7 +334,11 @@ class SpacesViewModel @Inject constructor(
                     _state.update { s ->
                         s.copy(
                             isSaving = false,
-                            renameOpen = false,
+                            // Clearing `renameFor` is what closes the inline field:
+                            // the row keys its edit mode off it, so leaving it set
+                            // would keep the field open over the new name.
+                            renameFor = null,
+                            renameError = null,
                             spaces = body.workspaces,
                             detail = body.workspaces.firstOrNull { it.path == path } ?: s.detail,
                         )
@@ -349,12 +353,12 @@ class SpacesViewModel @Inject constructor(
 
     fun openRename(space: WorkspaceDto) {
         _state.update {
-            it.copy(renameOpen = true, renameFor = space, renameError = null)
+            it.copy(renameFor = space, renameError = null)
         }
     }
 
     fun closeRename() {
-        _state.update { it.copy(renameOpen = false, renameFor = null, renameError = null) }
+        _state.update { it.copy(renameFor = null, renameError = null) }
     }
 
     fun remove(space: WorkspaceDto) {
@@ -445,7 +449,7 @@ data class SpacesUiState(
     val addError: String? = null,
     /** Trusted-roots path suggestions for the add sheet's path field. */
     val suggestions: List<String> = emptyList(),
-    val renameOpen: Boolean = false,
+    /** The space being renamed inline in its row, or null when none is. */
     val renameFor: WorkspaceDto? = null,
     val renameError: String? = null,
     val removeConfirmFor: WorkspaceDto? = null,
