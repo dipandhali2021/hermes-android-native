@@ -21,14 +21,20 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
@@ -68,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dipandhali.hermesnative.core.model.FileEntry
+import com.dipandhali.hermesnative.data.settings.ViewMode
 
 /**
  * The workspace Files panel: view-first listing of the session's workspace,
@@ -149,6 +156,20 @@ fun FilesScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = viewModel::toggleViewMode) {
+                        Icon(
+                            imageVector = if (state.viewMode == ViewMode.GRID) {
+                                Icons.AutoMirrored.Rounded.ViewList
+                            } else {
+                                Icons.Rounded.GridView
+                            },
+                            contentDescription = if (state.viewMode == ViewMode.GRID) {
+                                "Show as list"
+                            } else {
+                                "Show as grid"
+                            },
+                        )
+                    }
                     FilledTonalIconButton(
                         onClick = { uploadLauncher.launch("*/*") },
                         enabled = !state.busyOp,
@@ -221,62 +242,23 @@ fun FilesScreen(
                 }
             }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(fileRows(state), key = { it.key }) { row ->
-                    when (row) {
-                        is FileRowModel.Entry -> FileRow(
-                            entry = row.entry,
-                            depth = row.depth,
-                            expanded = row.entry.path != null && row.entry.path in state.expanded,
-                            onOpen = {
-                                when {
-                                    row.entry.entryIsDir -> viewModel.toggleDir(row.entry)
-                                    // A symlink row navigates only when it points at a
-                                    // directory; outside-escape links render and do nothing.
-                                    row.entry.type == "symlink" && row.entry.isDir == true ->
-                                        viewModel.toggleDir(row.entry)
-                                    row.entry.type == "symlink" -> Unit
-                                    else -> row.entry.path?.let { onOpenPreview(sessionId, it) }
-                                }
-                            },
-                            onRename = { renameTarget = row.entry },
-                            onDelete = { deleteTarget = row.entry },
-                        )
+            when (state.viewMode) {
+                ViewMode.LIST -> FileListView(
+                    state = state,
+                    sessionId = sessionId,
+                    onOpenPreview = onOpenPreview,
+                    onToggleDir = viewModel::toggleDir,
+                    onRetryChild = viewModel::retryChild,
+                    onRename = { renameTarget = it },
+                    onDelete = { deleteTarget = it },
+                )
 
-                        is FileRowModel.Loading -> ChildStatusRow(dirPath = row.dirPath, loading = true)
-                        is FileRowModel.Failed -> ChildStatusRow(
-                            dirPath = row.dirPath,
-                            loading = false,
-                            onRetry = { viewModel.retryChild(row.dirPath) },
-                        )
-                    }
-                }
-
-                if (needsTruncationHint(state.entries)) {
-                    item("truncation-hint") {
-                        Text(
-                            text = "Showing the first 200 entries — open a subfolder for the rest.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                    }
-                }
-
-                if (state.entries.isEmpty() && !state.loading && state.error == null) {
-                    item("empty-hint") {
-                        Text(
-                            text = "This folder is empty.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 12.dp),
-                        )
-                    }
-                }
+                ViewMode.GRID -> FileGridView(
+                    state = state,
+                    sessionId = sessionId,
+                    onOpenDir = viewModel::openPath,
+                    onOpenPreview = onOpenPreview,
+                )
             }
         }
     }
@@ -338,6 +320,184 @@ fun FilesScreen(
 }
 
 private enum class NameDialogKind { FILE, FOLDER }
+
+/** The tree list: entries plus their expanded children, one scroll. */
+@Composable
+private fun FileListView(
+    state: FilesUiState,
+    sessionId: String,
+    onOpenPreview: (String, String) -> Unit,
+    onToggleDir: (FileEntry) -> Unit,
+    onRetryChild: (String) -> Unit,
+    onRename: (FileEntry) -> Unit,
+    onDelete: (FileEntry) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(fileRows(state), key = { it.key }) { row ->
+            when (row) {
+                is FileRowModel.Entry -> FileRow(
+                    entry = row.entry,
+                    depth = row.depth,
+                    expanded = row.entry.path != null && row.entry.path in state.expanded,
+                    onOpen = {
+                        when {
+                            row.entry.entryIsDir -> onToggleDir(row.entry)
+                            // A symlink row navigates only when it points at a
+                            // directory; outside-escape links render and do nothing.
+                            row.entry.type == "symlink" && row.entry.isDir == true ->
+                                onToggleDir(row.entry)
+                            row.entry.type == "symlink" -> Unit
+                            else -> row.entry.path?.let { onOpenPreview(sessionId, it) }
+                        }
+                    },
+                    onRename = { onRename(row.entry) },
+                    onDelete = { onDelete(row.entry) },
+                )
+
+                is FileRowModel.Loading -> ChildStatusRow(dirPath = row.dirPath, loading = true)
+                is FileRowModel.Failed -> ChildStatusRow(
+                    dirPath = row.dirPath,
+                    loading = false,
+                    onRetry = { onRetryChild(row.dirPath) },
+                )
+            }
+        }
+
+        if (needsTruncationHint(state.entries)) {
+            item("truncation-hint") {
+                Text(
+                    text = "Showing the first 200 entries — open a subfolder for the rest.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
+
+        if (state.entries.isEmpty() && !state.loading && state.error == null) {
+            item("empty-hint") {
+                Text(
+                    text = "This folder is empty.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The grid view: the current directory as cards, folders opening by navigating.
+ *
+ * Grid mode deliberately drops the tree's inline expansion. A card is a
+ * picture of *this* folder, so tapping a folder walks into it — which is what the
+ * reference does, and what keeps a grid from becoming a grid inside a grid. The
+ * breadcrumbs still walk back out, so nothing is lost.
+ */
+@Composable
+private fun FileGridView(
+    state: FilesUiState,
+    sessionId: String,
+    onOpenDir: (String) -> Unit,
+    onOpenPreview: (String, String) -> Unit,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(state.entries, key = { it.path ?: it.name ?: "?" }) { entry ->
+            FileCard(
+                entry = entry,
+                onOpen = {
+                    when {
+                        entry.entryIsDir -> entry.path?.let(onOpenDir)
+                        // A symlink to a directory navigates; a file opens.
+                        entry.type == "symlink" && entry.isDir == true ->
+                            entry.path?.let(onOpenDir)
+                        else -> entry.path?.let { onOpenPreview(sessionId, it) }
+                    }
+                },
+            )
+        }
+
+        if (state.entries.isEmpty() && !state.loading && state.error == null) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    text = "This folder is empty.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileCard(entry: FileEntry, onOpen: () -> Unit) {
+    val isDir = entry.entryIsDir
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(124.dp)
+            .clickable(enabled = entry.path != null, onClick = onOpen),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = when {
+                    entry.type == "symlink" -> Icons.Rounded.Link
+                    isDir -> Icons.Rounded.Folder
+                    else -> Icons.Rounded.InsertDriveFile
+                },
+                contentDescription = null,
+                tint = if (isDir) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(28.dp),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = entry.name ?: "",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (isDir) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val subtitle = if (isDir) {
+                    entryDateLabel(entry.mtimeNs)
+                } else {
+                    listOf(entrySizeLabel(entry.size), entryDateLabel(entry.mtimeNs))
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                }
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
 
 /** The tree flattened into scroll rows: entries plus their expanded children. */
 private sealed interface FileRowModel {
