@@ -88,7 +88,7 @@ import com.dipandhali.hermesnative.ui.chat.components.ChatToolsRow
 import com.dipandhali.hermesnative.ui.chat.components.ChatToolsSection
 import com.dipandhali.hermesnative.ui.chat.components.ProfilePickerSheet
 import com.dipandhali.hermesnative.ui.chat.components.PromptsSheet
-import com.dipandhali.hermesnative.ui.chat.components.WorkspacePickerSheet
+import com.dipandhali.hermesnative.ui.chat.components.WorkspacePicker
 import com.dipandhali.hermesnative.ui.chat.components.ModelPickerSheet
 import com.dipandhali.hermesnative.ui.profile.ProfileCreateSheet
 import com.dipandhali.hermesnative.ui.profile.ProfileManagerSheet
@@ -581,7 +581,8 @@ fun ChatScreen(
 
         val workspaces = state.tools.workspaces
         if (workspaces.pickerOpen) {
-            WorkspacePickerSheet(
+            WorkspacePicker(
+                title = "Chat workspace",
                 state = workspaces,
                 highlightPath = state.workspace,
                 onPick = viewModel::switchWorkspace,

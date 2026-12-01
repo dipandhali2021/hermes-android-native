@@ -10,6 +10,8 @@ import com.dipandhali.hermesnative.core.net.StoredCookie
 import com.dipandhali.hermesnative.domain.voice.VoiceInputMode
 import com.dipandhali.hermesnative.ui.sessions.SessionSource
 import com.dipandhali.hermesnative.ui.theme.ThemeMode
+import com.dipandhali.hermesnative.ui.files.ExplorerPresentation
+import com.dipandhali.hermesnative.ui.files.decodeExplorerPresentation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -31,7 +33,7 @@ private val Context.dataStore by preferencesDataStore(name = "hermes_settings")
 @Singleton
 class SettingsStore @Inject constructor(
     private val context: Context,
-) : PinnedPanelsStore, HomeSessionFilterStore {
+) : PinnedPanelsStore, HomeSessionFilterStore, ExplorerPresentationStore, ViewModeStore {
     private object Keys {
         val serverUrl = stringPreferencesKey("server_url")
         val cookies = stringPreferencesKey("cookies")
@@ -44,6 +46,9 @@ class SettingsStore @Inject constructor(
         val voiceInputMode = stringPreferencesKey("voice_input_mode")
         val pinnedPanels = stringPreferencesKey("pinned_panels")
         val homeSessionFilter = stringPreferencesKey("home_session_filter")
+        val explorerPresentation = stringPreferencesKey("explorer_presentation")
+        val filesViewMode = stringPreferencesKey("files_view_mode")
+        val spacesViewMode = stringPreferencesKey("spaces_view_mode")
     }
 
     val serverUrl: Flow<String?> = context.dataStore.data.map { it[Keys.serverUrl] }
@@ -78,6 +83,30 @@ class SettingsStore @Inject constructor(
 
     override suspend fun setHomeSessionFilter(filter: SessionSource) {
         context.dataStore.edit { it[Keys.homeSessionFilter] = filter.name }
+    }
+
+    override val explorerPresentation: Flow<ExplorerPresentation> = context.dataStore.data.map {
+        decodeExplorerPresentation(it[Keys.explorerPresentation])
+    }
+
+    override suspend fun setExplorerPresentation(presentation: ExplorerPresentation) {
+        context.dataStore.edit { it[Keys.explorerPresentation] = presentation.name }
+    }
+
+    override val filesViewMode: Flow<ViewMode> = context.dataStore.data.map {
+        decodeViewMode(it[Keys.filesViewMode])
+    }
+
+    override suspend fun setFilesViewMode(mode: ViewMode) {
+        context.dataStore.edit { it[Keys.filesViewMode] = mode.name }
+    }
+
+    override val spacesViewMode: Flow<ViewMode> = context.dataStore.data.map {
+        decodeViewMode(it[Keys.spacesViewMode])
+    }
+
+    override suspend fun setSpacesViewMode(mode: ViewMode) {
+        context.dataStore.edit { it[Keys.spacesViewMode] = mode.name }
     }
 
     suspend fun setServerUrl(url: String) = context.dataStore.edit { it[Keys.serverUrl] = url }

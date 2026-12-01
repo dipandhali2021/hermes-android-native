@@ -90,6 +90,91 @@ data class WorkspacesResponse(
     val last: String? = null,
 )
 
+/** `POST /api/workspaces/reorder` — an ordered list of paths, omitted rows appended. */
+@Serializable
+data class WorkspaceReorderRequest(
+    val paths: List<String>,
+)
+
+// ---------- Checkpoints (rollback) ----------
+
+/**
+ * One filesystem checkpoint for a space, from `GET /api/rollback/list`.
+ *
+ * The server reports both a raw `date` and a pre-formatted `date_display`;
+ * the app prefers `date_display` and falls back to [CheckpointDto.date].
+ */
+@Serializable
+data class CheckpointDto(
+    val id: String? = null,
+    /** Short commit hash — distinct from [id], which is the directory name. */
+    val commit: String? = null,
+    val message: String? = null,
+    val date: String? = null,
+    @SerialName("date_display") val dateDisplay: String? = null,
+    val files: Int? = null,
+    val path: String? = null,
+) {
+    /** The stable handle a restore/diff call needs. */
+    val handle: String get() = id?.takeIf { it.isNotBlank() } ?: commit.orEmpty()
+
+    val label: String get() = message?.takeIf { it.isNotBlank() } ?: "checkpoint"
+
+    /** [dateDisplay] when present, else the raw [date], else null. */
+    val whenText: String? get() = dateDisplay?.takeIf { it.isNotBlank() } ?: date?.takeIf { it.isNotBlank() }
+
+    /** The short hash shown in the row, if the server sent one. */
+    val shortHash: String? get() = commit?.takeIf { it.isNotBlank() }
+}
+
+@Serializable
+data class RollbackListResponse(
+    val checkpoints: List<CheckpointDto> = emptyList(),
+    val workspace: String? = null,
+    @SerialName("checkpoint_dir") val checkpointDir: String? = null,
+)
+
+/** One changed file in a checkpoint diff. */
+@Serializable
+data class RollbackFileChange(
+    val file: String? = null,
+    /** `modified` | `deleted` (the server only reports these two). */
+    val status: String? = null,
+)
+
+/** `GET /api/rollback/diff` — the unified diff plus the changed-file list. */
+@Serializable
+data class RollbackDiffResponse(
+    val checkpoint: String? = null,
+    val workspace: String? = null,
+    val diff: String? = null,
+    @SerialName("files_changed") val filesChanged: List<RollbackFileChange> = emptyList(),
+    @SerialName("total_changes") val totalChanges: Int = 0,
+)
+
+/** `POST /api/rollback/restore` — the restored file list plus any per-file errors. */
+@Serializable
+data class RollbackRestoreResponse(
+    val ok: Boolean = false,
+    val checkpoint: String? = null,
+    val workspace: String? = null,
+    @SerialName("files_restored") val filesRestored: List<String> = emptyList(),
+    @SerialName("files_restored_count") val filesRestoredCount: Int = 0,
+    val errors: List<RollbackRestoreError> = emptyList(),
+)
+
+@Serializable
+data class RollbackRestoreError(
+    val file: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class RollbackRestoreRequest(
+    val workspace: String,
+    val checkpoint: String,
+)
+
 // ---------- Profiles ----------
 
 @Serializable

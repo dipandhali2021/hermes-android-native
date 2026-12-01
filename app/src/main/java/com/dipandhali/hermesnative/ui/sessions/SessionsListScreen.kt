@@ -128,6 +128,13 @@ fun SessionsListScreen(
             when (effect) {
                 is SessionsEffect.OpenSession -> onOpenSession(effect.sessionId)
                 is SessionsEffect.OpenSessionAndSend -> onOpenSession(effect.sessionId)
+                // The list has no explorer entry point; navigating to Files from
+                // here would leave the list's own back stack ambiguous, so the
+                // effect is inert — the explorer is opened from Home and Spaces.
+                is SessionsEffect.OpenFiles -> Unit
+                // In place, and this screen already re-reads on its own refresh;
+                // nothing to navigate to.
+                is SessionsEffect.WorkspaceActivated -> viewModel.refresh()
                 is SessionsEffect.Message -> {
                     // The list has no transcript to render into; a snackbar is
                     // the only place an action's result can land.

@@ -49,4 +49,10 @@ class WorkspaceRepository @Inject constructor(
         runCatching { baseUrl() }
             .mapCatching { api.removeWorkspace(it, path) }
             .mapCatching { it.getOrThrow() }
+
+    /** Sends the paths in their new order; the server returns the saved list. */
+    suspend fun reorder(paths: List<String>): Result<WorkspaceMutationResponse> =
+        runCatching { baseUrl() }
+            .mapCatching { api.reorderWorkspaces(it, paths) }
+            .mapCatching { it.getOrThrow() }
 }

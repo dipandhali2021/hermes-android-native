@@ -10,12 +10,15 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -29,11 +32,15 @@ import androidx.navigation.navArgument
 import com.dipandhali.hermesnative.core.model.AttachmentDto
 import com.dipandhali.hermesnative.ui.chat.ChatScreen
 import com.dipandhali.hermesnative.ui.connect.ConnectScreen
+import com.dipandhali.hermesnative.ui.files.ExplorerOverlay
 import com.dipandhali.hermesnative.ui.files.FilePreviewScreen
 import com.dipandhali.hermesnative.ui.files.FilesScreen
+import com.dipandhali.hermesnative.ui.files.FilesViewModel
+import com.dipandhali.hermesnative.ui.files.isOverlay
 import com.dipandhali.hermesnative.ui.panels.PanelKind
 import com.dipandhali.hermesnative.ui.panels.PanelScreen
 import com.dipandhali.hermesnative.ui.panels.scheduled.ScheduledJobsScreen
+import com.dipandhali.hermesnative.ui.panels.spaces.SpacesPanelRoute
 import com.dipandhali.hermesnative.ui.home.HomeScreen
 import com.dipandhali.hermesnative.ui.kanban.KanbanBoardScreen
 import com.dipandhali.hermesnative.ui.kanban.KanbanBoardsScreen
@@ -209,6 +216,24 @@ private fun HermesNavHost(startDestination: String) {
     val navController = rememberNavController()
     val rise = with(LocalDensity.current) { 8.dp.roundToPx() }
 
+    // The explorer's presentation decides whether opening it pushes a route (a
+    // page, which replaces the screen) or draws an overlay over the screen the
+    // user is on (a sheet or a side sheet). The overlay lives here, wrapped
+    // around the whole graph, so its scrim covers the current screen and the
+    // panel slides over that screen rather than over an empty destination.
+    val explorerViewModel: FilesViewModel = hiltViewModel()
+    val explorerPresentation by explorerViewModel.explorerPresentation.collectAsStateWithLifecycle()
+    var overlaySessionId by remember { mutableStateOf<String?>(null) }
+
+    fun openFiles(sessionId: String) {
+        if (explorerPresentation.isOverlay()) {
+            overlaySessionId = sessionId
+        } else {
+            navController.navigate(Routes.files(sessionId))
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -230,6 +255,7 @@ private fun HermesNavHost(startDestination: String) {
                 onOpenSessionAndSend = { sessionId, message, attachments ->
                     navController.navigate(Routes.chat(sessionId, message, attachments))
                 },
+                onOpenFiles = ::openFiles,
                 onSeeAllSessions = { navController.navigate(Routes.SESSIONS) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 onOpenPanel = { kind -> navController.navigate(Routes.panel(kind)) },
@@ -499,7 +525,7 @@ private fun HermesNavHost(startDestination: String) {
                     // returns to the chat it was started from.
                     navController.navigate(Routes.chat(newId))
                 },
-                onOpenFiles = { navController.navigate(Routes.files(sessionId.orEmpty())) },
+                onOpenFiles = { openFiles(sessionId.orEmpty()) },
                 onOpenAttachment = { name ->
                     // Only a real conversation can resolve attachment bytes:
                     // its id is what the raw file route demands.
@@ -538,6 +564,12 @@ private fun HermesNavHost(startDestination: String) {
                 )
             } else if (kind == PanelKind.TASKS) {
                 ScheduledJobsScreen(onBack = { navController.popBackStack() })
+            } else if (kind == PanelKind.SPACES) {
+                SpacesPanelRoute(
+                    onBack = { navController.popBackStack() },
+                    onOpenSession = { sessionId -> navController.navigate(Routes.chat(sessionId)) },
+                    onOpenFiles = ::openFiles,
+                )
             } else {
                 PanelScreen(kind = kind, onBack = { navController.popBackStack() })
             }
@@ -547,6 +579,8 @@ private fun HermesNavHost(startDestination: String) {
             route = "${Routes.FILES}/{sessionId}",
             arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
         ) { entry ->
+            // Reached only for the full-page presentation; the sheet and drawer
+            // render as an overlay in this host instead of pushing this route.
             val sessionId = entry.arguments?.getString("sessionId").orEmpty()
             FilesScreen(
                 sessionId = sessionId,
@@ -582,6 +616,25 @@ private fun HermesNavHost(startDestination: String) {
                         popUpTo(0) { inclusive = true }
                     }
                 },
+            )
+        }
+    }
+
+        // The floating explorer: mounted only for an overlay presentation, drawn
+        // over the current route so the screen underneath shows through the scrim.
+        // The session here is the one the entry point chose, and a null id (nothing
+        // opened) keeps the host invisible.
+        ExplorerOverlay(
+            presentation = explorerPresentation,
+            visible = overlaySessionId != null,
+            onDismiss = { overlaySessionId = null },
+        ) { applyWindowInsets ->
+            FilesScreen(
+                sessionId = overlaySessionId.orEmpty(),
+                onBack = { overlaySessionId = null },
+                onOpenPreview = { id, path -> navController.navigate(Routes.filePreview(id, path)) },
+                applyWindowInsets = applyWindowInsets,
+                viewModel = explorerViewModel,
             )
         }
     }

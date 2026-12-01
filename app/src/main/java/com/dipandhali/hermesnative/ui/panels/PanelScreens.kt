@@ -94,7 +94,14 @@ fun PanelScreen(
                     modifier = contentModifier,
                 )
                 PanelKind.MEMORY -> MemoryPanel(state, contentModifier)
-                PanelKind.SPACES -> SpacesPanel(state, contentModifier)
+                // Spaces has its own screen with the picker and checkpoints; the
+                // panel route hands it to SpacesPanelRoute, so this is a safety net.
+                PanelKind.SPACES -> PanelEmpty(
+                    title = "Spaces",
+                    reason = "Open Spaces from the panel menu.",
+                    onRetry = null,
+                    modifier = contentModifier,
+                )
                 PanelKind.PROFILES -> ProfilesPanel(state, contentModifier)
                 PanelKind.TODOS -> TodosPanel(todos, contentModifier)
                 PanelKind.INSIGHTS -> InsightsPanel(state, contentModifier)
@@ -209,62 +216,6 @@ private fun MemoryPanel(state: PanelsUiState, modifier: Modifier) {
                     Text(text = body, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SpacesPanel(state: PanelsUiState, modifier: Modifier) {
-    if (state.workspaces.isEmpty()) {
-        PanelEmpty(
-            title = "No spaces",
-            reason = state.unavailable ?: "No workspaces are configured on this server.",
-            modifier = modifier,
-        )
-        return
-    }
-
-    LazyColumn(modifier = modifier, contentPadding = PaddingValues(vertical = 8.dp)) {
-        items(state.workspaces, key = { it.path ?: it.label }) { space ->
-            ListItem(
-                leadingContent = {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .padding(0.dp),
-                    ) {
-                        Surface(
-                            color = if (space.active) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant
-                            },
-                            shape = CircleShape,
-                            modifier = Modifier.fillMaxSize(),
-                        ) {}
-                    }
-                },
-                headlineContent = { Text(space.label) },
-                supportingContent = {
-                    Column {
-                        space.path?.takeIf { it.isNotBlank() }?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (space.active) {
-                            Text(
-                                text = "Active",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                },
-            )
         }
     }
 }

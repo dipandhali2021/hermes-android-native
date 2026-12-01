@@ -7,12 +7,17 @@ import com.dipandhali.hermesnative.core.model.GitStatus
 import com.dipandhali.hermesnative.core.error.userMessage
 import com.dipandhali.hermesnative.core.net.ApiException
 import com.dipandhali.hermesnative.data.files.WorkspaceFilesRepository
+import com.dipandhali.hermesnative.data.settings.ExplorerPresentationStore
+import com.dipandhali.hermesnative.data.settings.ViewMode
+import com.dipandhali.hermesnative.data.settings.ViewModeStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -30,6 +35,8 @@ data class FilesUiState(
     val workspace: String? = null,
     val git: GitStatus? = null,
     val busyOp: Boolean = false,
+    /** Rows or a grid of cards; remembered per screen in [ViewModeStore]. */
+    val viewMode: ViewMode = ViewMode.LIST,
 ) {
     /** The pure surface the tree helpers consume. */
     fun toTreeState(): FileUiState = FileUiState(
@@ -48,6 +55,8 @@ data class FilesUiState(
 @HiltViewModel
 class FilesViewModel @Inject constructor(
     private val files: WorkspaceFilesRepository,
+    private val viewModeStore: ViewModeStore,
+    private val explorerPresentationStore: ExplorerPresentationStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(FilesUiState())
@@ -55,6 +64,30 @@ class FilesViewModel @Inject constructor(
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
+
+    /** How the explorer should open — read by the route, set in Settings. */
+    val explorerPresentation: StateFlow<ExplorerPresentation> =
+        explorerPresentationStore.explorerPresentation.stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            ExplorerPresentation.PAGE,
+        )
+
+    init {
+        // A remembered preference, collected rather than held locally.
+        viewModelScope.launch {
+            viewModeStore.filesViewMode.collect { mode ->
+                _state.update { it.copy(viewMode = mode) }
+            }
+        }
+    }
+
+    /** Flips the list/grid choice and remembers it. */
+    fun toggleViewMode() {
+        val next = if (_state.value.viewMode == ViewMode.GRID) ViewMode.LIST else ViewMode.GRID
+        _state.update { it.copy(viewMode = next) }
+        viewModelScope.launch { viewModeStore.setFilesViewMode(next) }
+    }
 
     private fun Throwable.toMessage(): String =
         (this as? ApiException)?.error?.userMessage() ?: (message ?: "Something went wrong.")

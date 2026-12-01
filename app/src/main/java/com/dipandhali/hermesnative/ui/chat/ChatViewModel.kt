@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -124,6 +125,12 @@ class ChatViewModel @Inject constructor(
             }
         }
     }
+
+    /** How the file explorer should open — read by the screen, set in Settings. */
+    val explorerPresentation: StateFlow<com.dipandhali.hermesnative.ui.files.ExplorerPresentation> =
+        settings.explorerPresentation
+            .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly,
+                com.dipandhali.hermesnative.ui.files.ExplorerPresentation.PAGE)
 
     /**
      * Loads a session and renders its existing transcript.

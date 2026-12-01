@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.dipandhali.hermesnative.data.auth.AuthRepository
 import com.dipandhali.hermesnative.data.settings.ServerState
 import com.dipandhali.hermesnative.data.settings.SettingsStore
+import com.dipandhali.hermesnative.ui.files.ExplorerPresentation
 import com.dipandhali.hermesnative.ui.theme.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +32,7 @@ class SettingsViewModel @Inject constructor(
                 it.copy(
                     themeMode = settings.themeMode.first(),
                     dynamicColor = settings.dynamicColor.first(),
+                    explorerPresentation = settings.explorerPresentation.first(),
                 )
             }
         }
@@ -46,6 +48,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setDynamicColor(enabled) }
     }
 
+    fun setExplorerPresentation(presentation: ExplorerPresentation) {
+        _state.update { it.copy(explorerPresentation = presentation) }
+        viewModelScope.launch { settings.setExplorerPresentation(presentation) }
+    }
+
     fun signOut() {
         viewModelScope.launch {
             auth.signOut()
@@ -58,5 +65,6 @@ data class SettingsUiState(
     val serverUrl: String? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
+    val explorerPresentation: ExplorerPresentation = ExplorerPresentation.PAGE,
     val signedOut: Boolean = false,
 )
