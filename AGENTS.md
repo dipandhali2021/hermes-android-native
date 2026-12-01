@@ -21,25 +21,28 @@ The sequence:
 1. Confirm CI is green on the exact `master` commit that was merged (check the
    SHA, not just the branch's latest run).
 2. Pick the next version from the last tag (`git tag -l 'v*' | sort -V | tail`).
-   A feature bump is the minor digit: `v0.4.1` → `v0.5.0`.
+   A feature bump adds **0.1 to the minor digit** and resets the patch to 0:
+   `v0.4.1` → `v0.5.0`, then `v0.5.0` → `v0.6.0`, then `v0.6.0` → `v0.7.0`.
+   The increment is always exactly 0.1, regardless of how many features
+   shipped — never 1.0, and never a bigger jump.
 3. Push the tag. `.github/workflows/release.yml` builds the signed release APK and
    publishes it with the `v*` tag plus `hermes-native-latest.apk`:
 
    ```bash
-   git tag v0.5.0
-   git push origin v0.5.0
+   git tag v0.6.0
+   git push origin v0.6.0
    ```
 
 4. Verify the release published and the asset is attached:
 
    ```bash
-   gh release view v0.5.0 --json tagName,assets,url
+   gh release view v0.6.0 --json tagName,assets,url
    ```
 
 Write the release notes for a user, not for git: group by feature area, describe
 what is now possible, and leave out commit hashes and internal refactors. The
 workflow generates the notes file itself, so pass better notes with
-`gh release edit v0.5.0 --notes-file <path>` after it publishes.
+`gh release edit v0.6.0 --notes-file <path>` after it publishes.
 
 A fix-only PR (a `fix/*` branch, or a bugfix committed straight to `master`) may
 ship in the next release rather than its own, but a `feat/*` merge always gets one.
